@@ -17,3 +17,7 @@ endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp_zigbee_gateway)
+
+# cJSON recurses once per nesting level. Its default limit of 1000 lets a short request overflow the HTTP server stack.
+idf_component_get_property(_cjson_lib json COMPONENT_LIB)
+target_compile_definitions(${_cjson_lib} PRIVATE CJSON_NESTING_LIMIT=8)

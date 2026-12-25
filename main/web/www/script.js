@@ -161,6 +161,12 @@ function authErrorText(err) {
         const wait = /(\d+) s/.exec(err.message);
         return `Забагато спроб. Спробуйте ще раз через ${wait ? wait[1] : 30} с.`;
     }
+    if (err.code === 'storage_error') {
+        return 'Шлюз не може прочитати або зберегти пароль. Щоб скинути його, утримуйте кнопку BOOT на платі 10 секунд.';
+    }
+    if (err.code === 'setup_required') return 'Пароль ще не задано.';
+    if (err.code === 'already_configured') return 'Пароль уже задано. Увійдіть із ним.';
+    if (err.code === 'internal_error') return 'Помилка шлюзу. Спробуйте ще раз.';
     return err.message || 'Помилка з\'єднання зі шлюзом';
 }
 
@@ -254,7 +260,8 @@ async function requestJson(url, options = {}) {
         }
     }
     if (!response.ok) {
-        if (response.status === 401) showAuth('login');
+        // The cookie may have been replaced while this request waited, so ask before hiding the page.
+        if (response.status === 401 && !signedOut) checkAuth();
         const err = new Error((data.error && data.error.message) || data.message || `HTTP ${response.status}`);
         err.code = (data.error && data.error.code) || '';
         throw err;

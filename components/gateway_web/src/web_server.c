@@ -47,7 +47,7 @@ void start_web_server(ws_manager_handle_t ws_manager, api_usecases_handle_t usec
     httpd_config_t httpd_config = HTTPD_DEFAULT_CONFIG();
     httpd_config.server_port = 80;
     // Keep extra margin for telemetry/status JSON and WS handling.
-    httpd_config.stack_size += 2048;
+    httpd_config.stack_size = 8192;
     // Static + WS + API(v1 + legacy aliases) + wildcard routes require higher capacity.
     httpd_config.max_uri_handlers = 48;
     // Enable wildcard matching for dynamic routes like /api/v1/jobs/*.

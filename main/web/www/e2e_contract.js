@@ -84,7 +84,7 @@
     };
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
-    const auth = { configured: false, authenticated: false, password: '' };
+    const auth = { configured: false, authenticated: false, password: '', rejectNext: false };
     function authRoute(action, options, jsonResponse) {
         const body = options.body ? JSON.parse(options.body) : {};
         const fail = (status, code, message) => jsonResponse({ status: 'error', error: { code, message } }, status);
@@ -127,7 +127,8 @@
         if (path.includes('/api/v1/auth/')) {
             return authRoute(path.split('/auth/')[1], options, jsonResponse);
         }
-        if (!auth.authenticated) {
+        if (!auth.authenticated || auth.rejectNext) {
+            auth.rejectNext = false;
             return jsonResponse({ status: 'error', error: { code: 'unauthorized', message: 'Sign in required' } }, 401);
         }
         if (path.endsWith('/api/v1/status') && method === 'GET') {
@@ -212,6 +213,11 @@
         await waitFor(() => auth.password === 'second password', 2000, 'password change');
         await waitFor(() => byId('newPassword').value === '', 2000, 'password fields cleared');
         addResult(!overlayShown(), 'password change keeps this page signed in');
+
+        auth.rejectNext = true; // a poll that was sent with the old cookie
+        await window.fetchStatus();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        addResult(!auth.rejectNext && !overlayShown(), 'a late 401 does not hide a signed-in page');
 
         const ws = MockWebSocket.instances[0];
         ws.emitJson({

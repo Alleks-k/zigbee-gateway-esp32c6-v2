@@ -19,6 +19,7 @@
 #define WEB_AUTH_FREE_ATTEMPTS 5
 #define WEB_AUTH_LOCK_BASE_MS (30LL * 1000)
 #define WEB_AUTH_LOCK_MAX_MS (5LL * 60 * 1000)
+#define WEB_AUTH_MAX_CLIENTS 8
 #define WEB_AUTH_SALT_LEN 16
 #define WEB_AUTH_HASH_LEN 32
 #define WEB_AUTH_RECORD_VERSION 1
@@ -62,15 +63,19 @@ void web_auth_destroy(web_auth_handle_t auth);
 
 /* False until the first password is set. True when the record cannot be read, so setup stays closed. */
 bool web_auth_is_configured(web_auth_handle_t auth);
-/* Remaining lock after repeated wrong passwords, 0 when attempts are allowed. */
-uint32_t web_auth_retry_after_s(web_auth_handle_t auth);
+/*
+ * Wrong passwords are counted per client (any stable id, such as its address), so one device that keeps guessing
+ * cannot lock out the owner. Returns the remaining lock, 0 when attempts are allowed.
+ */
+uint32_t web_auth_retry_after_s(web_auth_handle_t auth, uint64_t client);
 
 /* On WEB_AUTH_OK these three write a new session token. */
 web_auth_result_t web_auth_setup(web_auth_handle_t auth, const char *password, char out_token[WEB_AUTH_TOKEN_LEN + 1]);
-web_auth_result_t web_auth_login(web_auth_handle_t auth, const char *password, char out_token[WEB_AUTH_TOKEN_LEN + 1]);
+web_auth_result_t web_auth_login(web_auth_handle_t auth, uint64_t client, const char *password,
+                                 char out_token[WEB_AUTH_TOKEN_LEN + 1]);
 /* Also signs out every other session. */
-web_auth_result_t web_auth_change_password(web_auth_handle_t auth, const char *old_password, const char *new_password,
-                                           char out_token[WEB_AUTH_TOKEN_LEN + 1]);
+web_auth_result_t web_auth_change_password(web_auth_handle_t auth, uint64_t client, const char *old_password,
+                                           const char *new_password, char out_token[WEB_AUTH_TOKEN_LEN + 1]);
 
 bool web_auth_check(web_auth_handle_t auth, const char *token);
 void web_auth_logout(web_auth_handle_t auth, const char *token);

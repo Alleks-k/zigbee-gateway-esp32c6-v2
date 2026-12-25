@@ -62,6 +62,34 @@ static void schedule_reconnect(wifi_runtime_ctx_t *ctx)
 
 static void leave_fallback_ap(wifi_runtime_ctx_t *ctx);
 
+static esp_err_t configure_sta(wifi_runtime_ctx_t *ctx)
+{
+    esp_err_t ret = esp_wifi_set_config(WIFI_IF_STA, &ctx->sta_config);
+    ctx->sta_configured = ret == ESP_OK;
+    return ret;
+}
+
+/* Also recovers from errors at boot: the driver may be stopped, or may not have accepted the settings yet. */
+static esp_err_t start_connecting(wifi_runtime_ctx_t *ctx)
+{
+    if (!ctx->sta_configured) {
+        ESP_RETURN_ON_ERROR(configure_sta(ctx), TAG, "Failed to set STA config");
+    }
+    esp_err_t ret = esp_wifi_connect();
+    if (ret == ESP_ERR_WIFI_NOT_STARTED && !ctx->fallback_ap_active) {
+        /* Station only: a half-configured access point must not come up. */
+        ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "Failed to set STA mode");
+        /* STA_START schedules the connection. */
+        ret = esp_wifi_start();
+    }
+    return ret;
+}
+
+void wifi_sta_keep_trying(wifi_runtime_ctx_t *ctx)
+{
+    schedule_reconnect(ctx);
+}
+
 static void reconnect_timer_cb(void *arg)
 {
     wifi_runtime_ctx_t *ctx = (wifi_runtime_ctx_t *)arg;
@@ -81,9 +109,9 @@ static void reconnect_timer_cb(void *arg)
     ctx->reconnect_skips = 0;
     ctx->reconnect_attempt++;
     ESP_LOGI(TAG, "Reconnecting to SSID:%s (attempt %u)", ctx->active_ssid, (unsigned)ctx->reconnect_attempt);
-    esp_err_t ret = esp_wifi_connect();
+    esp_err_t ret = start_connecting(ctx);
     if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(ret));
+        ESP_LOGW(TAG, "Failed to start connecting: %s", esp_err_to_name(ret));
         schedule_reconnect(ctx);
     }
     /* On success the outcome arrives as GOT_IP or STA_DISCONNECTED. */
@@ -198,6 +226,7 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     ctx->sta_connected = false;
     ctx->retry_num = 0;
     ctx->initial_connect_done = false;
+    ctx->sta_configured = false;
     ctx->reconnect_attempt = 0;
     ctx->reconnect_skips = 0;
     ctx->ap_client_count = 0;
@@ -253,7 +282,7 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
         return ret;
     }
 
-    wifi_config_t wifi_config = {
+    ctx->sta_config = (wifi_config_t){
         .sta = {
             .threshold.authmode = WIFI_AUTH_WPA2_PSK,
             .pmf_cfg = {
@@ -262,12 +291,12 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
             },
         },
     };
-    wifi_config.sta.threshold.authmode = WIFI_STA_AUTHMODE_THRESHOLD;
+    ctx->sta_config.sta.threshold.authmode = WIFI_STA_AUTHMODE_THRESHOLD;
 
-    load_wifi_credentials(ctx, &wifi_config);
+    load_wifi_credentials(ctx, &ctx->sta_config);
 
     ESP_GOTO_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), fail, TAG, "Failed to set STA mode");
-    ESP_GOTO_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wifi_config), fail, TAG, "Failed to set STA config");
+    ESP_GOTO_ON_ERROR(configure_sta(ctx), fail, TAG, "Failed to set STA config");
     ESP_GOTO_ON_ERROR(esp_wifi_start(), fail, TAG, "Failed to start Wi-Fi STA");
 
     ESP_LOGI(TAG, "wifi_init_sta finished.");
@@ -300,17 +329,7 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     return ret;
 
 fail:
-    if (ctx->instance_got_ip) {
-        esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, ctx->instance_got_ip);
-        ctx->instance_got_ip = NULL;
-    }
-    if (ctx->instance_any_id) {
-        esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, ctx->instance_any_id);
-        ctx->instance_any_id = NULL;
-    }
-    if (ctx->wifi_event_group) {
-        vEventGroupDelete(ctx->wifi_event_group);
-        ctx->wifi_event_group = NULL;
-    }
+    /* Keep the handlers: once the fallback AP has started the station, they and the reconnect timer keep trying. */
+    ctx->initial_connect_done = true;
     return ret;
 }

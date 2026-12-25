@@ -5,6 +5,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
+#include "esp_wifi_types.h"
 #include "freertos/event_groups.h"
 #include "state_store.h"
 
@@ -31,6 +32,9 @@ typedef struct wifi_runtime_ctx {
     bool has_credentials;
     /* Set once the boot-time connection attempt is over; from then on the reconnect timer owns retries. */
     bool initial_connect_done;
+    wifi_config_t sta_config;
+    /* False until the driver has accepted sta_config. */
+    bool sta_configured;
     esp_timer_handle_t reconnect_timer;
     uint32_t reconnect_attempt;
     uint32_t reconnect_skips;

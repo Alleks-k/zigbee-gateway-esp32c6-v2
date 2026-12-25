@@ -283,6 +283,71 @@ static void test_delete_rolls_back_on_save_failure(void)
     device_service_destroy(handle);
 }
 
+static void test_on_off_state_follows_the_device(void)
+{
+    reset_stubs();
+    device_service_handle_t handle = make_service();
+    assert(device_service_init(handle) == GATEWAY_STATUS_OK);
+
+    gateway_ieee_addr_t ieee = {0};
+    set_ieee(ieee, 0x50);
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_NOT_FOUND);
+    assert(device_service_add_with_ieee(handle, 0x5555, ieee) == GATEWAY_STATUS_OK);
+    assert(device_service_get_on_off(handle, 0x5555) == GATEWAY_ON_OFF_UNKNOWN);
+
+    /* Listeners hear about changes only, and nothing is written to flash. */
+    g_notifier.list_changed_calls = 0;
+    g_repo.save_calls = 0;
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_UNKNOWN) == GATEWAY_STATUS_OK);
+    assert(g_notifier.list_changed_calls == 0);
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
+    assert(g_notifier.list_changed_calls == 1);
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_OFF) == GATEWAY_STATUS_OK);
+    assert(g_notifier.list_changed_calls == 2);
+    assert(g_repo.save_calls == 0);
+    assert(device_service_get_on_off(handle, 0x5555) == GATEWAY_ON_OFF_OFF);
+
+    /* The same device with a new short address keeps its state. */
+    assert(device_service_add_with_ieee(handle, 0x6666, ieee) == GATEWAY_STATUS_OK);
+    assert(device_service_get_on_off(handle, 0x5555) == GATEWAY_ON_OFF_UNKNOWN);
+    assert(device_service_get_on_off(handle, 0x6666) == GATEWAY_ON_OFF_OFF);
+
+    /* A deleted device that joins again starts as unknown. */
+    assert(device_service_delete(handle, 0x6666) == GATEWAY_STATUS_OK);
+    assert(device_service_add_with_ieee(handle, 0x6666, ieee) == GATEWAY_STATUS_OK);
+    assert(device_service_get_on_off(handle, 0x6666) == GATEWAY_ON_OFF_UNKNOWN);
+
+    device_service_destroy(handle);
+}
+
+static void test_on_off_state_for_a_full_list_and_replaced_devices(void)
+{
+    reset_stubs();
+    device_service_handle_t handle = make_service();
+    assert(device_service_init(handle) == GATEWAY_STATUS_OK);
+
+    gateway_ieee_addr_t ieee = {0};
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        set_ieee(ieee, (uint8_t)(0x10 + i));
+        assert(device_service_add_with_ieee(handle, (uint16_t)(0x100 + i), ieee) == GATEWAY_STATUS_OK);
+        assert(device_service_set_on_off(handle, (uint16_t)(0x100 + i), GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
+    }
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        assert(device_service_get_on_off(handle, (uint16_t)(0x100 + i)) == GATEWAY_ON_OFF_ON);
+    }
+
+    /* Another device takes over a short address: it must not inherit the state, and it can store its own. */
+    set_ieee(ieee, 0xA0);
+    assert(device_service_add_with_ieee(handle, 0x100, ieee) == GATEWAY_STATUS_OK);
+    assert(device_service_get_on_off(handle, 0x100) == GATEWAY_ON_OFF_UNKNOWN);
+    assert(device_service_set_on_off(handle, 0x100, GATEWAY_ON_OFF_OFF) == GATEWAY_STATUS_OK);
+    assert(device_service_get_on_off(handle, 0x100) == GATEWAY_ON_OFF_OFF);
+    assert(device_service_get_on_off(handle, 0x101) == GATEWAY_ON_OFF_ON);
+
+    device_service_destroy(handle);
+}
+
 int main(void)
 {
     printf("Running host tests: device_service_persistence_host_test\n");
@@ -292,6 +357,8 @@ int main(void)
     test_update_same_name_is_noop();
     test_update_rolls_back_on_save_failure();
     test_delete_rolls_back_on_save_failure();
+    test_on_off_state_follows_the_device();
+    test_on_off_state_for_a_full_list_and_replaced_devices();
     printf("Host tests passed: device_service_persistence_host_test\n");
     return 0;
 }

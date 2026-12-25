@@ -758,3 +758,22 @@ input[type="text"], input[type="password"] {
     user-select: all;
     overflow-wrap: anywhere;
 }
+
+.dev-state {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 0.85em;
+    background: #e9ecef;
+    color: #495057;
+}
+
+.dev-state-on {
+    background: #d4edda;
+    color: #155724;
+}
+
+.dev-state-unknown {
+    font-style: italic;
+}

@@ -15,6 +15,12 @@
 
 typedef gateway_device_record_t zb_device_t;
 
+typedef enum {
+    GATEWAY_ON_OFF_UNKNOWN = 0, /* never reported, or the device stopped answering */
+    GATEWAY_ON_OFF_OFF,
+    GATEWAY_ON_OFF_ON,
+} gateway_on_off_state_t;
+
 typedef struct {
     uint32_t pan_id;
     uint32_t channel;

@@ -5,6 +5,7 @@ idf_component_register(
         "src/gateway_recovery_button.c"
         "src/gateway_zigbee_runtime_bootstrap.c"
         "src/gateway_zigbee_runtime_signals.c"
+        "src/gateway_zigbee_runtime_on_off.c"
         "src/gateway_zigbee_runtime_commands.c"
     INCLUDE_DIRS
         "include"

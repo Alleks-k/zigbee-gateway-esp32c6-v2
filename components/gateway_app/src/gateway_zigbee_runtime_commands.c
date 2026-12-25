@@ -32,6 +32,7 @@ static esp_err_t zigbee_runtime_send_on_off(uint16_t short_addr, uint8_t endpoin
         return ret;
     }
     send_on_off_command(short_addr, endpoint, on_off);
+    on_off_read_soon(gateway_zigbee_runtime_get_active(), short_addr, false);
     esp_zb_lock_release();
     return ESP_OK;
 }

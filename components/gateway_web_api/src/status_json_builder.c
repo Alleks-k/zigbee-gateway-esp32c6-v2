@@ -70,6 +70,18 @@ static bool append_json_escaped(char **cursor, size_t *remaining, const char *sr
     return true;
 }
 
+static const char *on_off_json(gateway_on_off_state_t state)
+{
+    switch (state) {
+    case GATEWAY_ON_OFF_ON:
+        return ",\"on\":true}";
+    case GATEWAY_ON_OFF_OFF:
+        return ",\"on\":false}";
+    default:
+        return ",\"on\":null}";
+    }
+}
+
 static esp_err_t append_devices_array(api_usecases_handle_t usecases, char **cursor, size_t *remaining)
 {
     zb_device_t snapshot[MAX_DEVICES];
@@ -82,7 +94,7 @@ static esp_err_t append_devices_array(api_usecases_handle_t usecases, char **cur
             !append_json_escaped(cursor, remaining, snapshot[i].name) ||
             !append_literal(cursor, remaining, "\",\"short_addr\":") ||
             !append_u32(cursor, remaining, snapshot[i].short_addr) ||
-            !append_literal(cursor, remaining, "}"))
+            !append_literal(cursor, remaining, on_off_json(api_usecase_get_on_off(usecases, snapshot[i].short_addr))))
         {
             return ESP_ERR_NO_MEM;
         }

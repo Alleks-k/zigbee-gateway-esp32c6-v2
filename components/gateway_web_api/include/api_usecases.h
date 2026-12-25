@@ -114,6 +114,7 @@ esp_err_t api_usecase_control(api_usecases_handle_t handle, const api_control_re
 esp_err_t api_usecase_wifi_save(api_usecases_handle_t handle, const api_wifi_save_request_t *in);
 esp_err_t api_usecase_factory_reset(api_usecases_handle_t handle);
 esp_err_t api_usecase_get_network_status(api_usecases_handle_t handle, zigbee_network_status_t *out_status);
+gateway_on_off_state_t api_usecase_get_on_off(api_usecases_handle_t handle, uint16_t short_addr);
 int api_usecase_get_devices_snapshot(api_usecases_handle_t handle, zb_device_t *out_devices, int max_devices);
 int api_usecase_get_neighbor_lqi_snapshot(api_usecases_handle_t handle, zigbee_neighbor_lqi_t *out_neighbors, int max_neighbors);
 esp_err_t api_usecase_get_cached_lqi_snapshot(api_usecases_handle_t handle, zigbee_neighbor_lqi_t *out_neighbors,

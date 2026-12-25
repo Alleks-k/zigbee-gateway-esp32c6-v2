@@ -6,7 +6,7 @@
 
 - **Zigbee Coordinator**: робота в ролі координатора Zigbee-мережі.
 - **Веб-інтерфейс**: керування мережею та пристроями через браузер.
-- **mDNS**: доступ за адресою `http://zigbee-gw.local` (або hostname з налаштувань).
+- **mDNS**: доступ за адресою `http://zigbee-gw2.local` (змінюється в `gateway_hostname_settings.h`).
 - **Автозбереження**: список підключених пристроїв зберігається в NVS.
 - **Керування пристроями**: On/Off команди для Zigbee-пристроїв.
 - **RCP Auto-update**: підтримка оновлення прошивки радіо-копроцесора (за налаштуванням).
@@ -52,7 +52,10 @@ cp components/gateway_net/include/wifi_settings.h.example components/gateway_net
 
 ### 3. Збірка та прошивка
 
+`idfw` бере ESP-IDF з `../esp-idf`, а якщо такої теки немає, то зі змінної `IDF_PATH`:
+
 ```bash
+export IDF_PATH=/шлях/до/esp-idf
 ./idfw build
 ./idfw flash monitor
 ```
@@ -84,8 +87,7 @@ Self-test build overlay конфігурації: `sdkconfig.selftest`.
 Після фактичного прогона на платі збережіть лог:
 
 ```bash
-IDF_PATH=/home/alex/dev/esp32/esp-idf \
-/home/alex/dev/esp32/esp-idf/tools/idf.py -B build-selftest -p /dev/ttyACM0 flash monitor 2>&1 | tee selftest_run_$(date +%F_%H%M).log
+./idfw -B build-selftest -p /dev/ttyACM0 flash monitor 2>&1 | tee selftest_run_$(date +%F_%H%M).log
 ```
 
 Перевірте pass/fail маркери одним кроком:
@@ -101,7 +103,7 @@ IDF_PATH=/home/alex/dev/esp32/esp-idf \
 ## Використання
 
 1. Після прошивки пристрій намагається підключитися до STA Wi-Fi.
-2. При успіху відкрийте: **[http://zigbee-gw.local](http://zigbee-gw.local)**.
+2. При успіху відкрийте: **[http://zigbee-gw2.local](http://zigbee-gw2.local)**.
 3. Якщо STA не підключився, шлюз створює власну мережу `ZigbeeGW-XXXX`. Підключіться до неї та відкрийте `http://192.168.4.1`.
 4. Під час першого відкриття сторінки задайте пароль адміністратора. Без входу API та WebSocket недоступні.
 

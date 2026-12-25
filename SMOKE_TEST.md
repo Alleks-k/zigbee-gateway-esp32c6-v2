@@ -82,12 +82,17 @@
 ## 9. Minimal Curl Set
 
 ```bash
-curl -sS http://zigbee-gw2.local/api/v1/status
-curl -sS http://zigbee-gw2.local/api/v1/health
-curl -sS http://zigbee-gw2.local/api/v1/lqi
-curl -sS -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"scan"}'
-curl -sS -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"lqi_refresh"}'
-curl -sS http://zigbee-gw2.local/api/v1/jobs/<job_id>
+# Спершу увійдіть: без сесії API відповідає 401. На новій або скинутій платі пароль треба задати на сторінці.
+# Пароль вводиться без показу на екрані. Файл zgw.cookie дає доступ до шлюзу, видаліть його після перевірки.
+umask 077
+IFS= read -rs ZGW_PASSWORD
+printf '%s' "$ZGW_PASSWORD" | python3 -c 'import json,sys; print(json.dumps({"password": sys.stdin.read()}))' | curl -sS -c zgw.cookie http://zigbee-gw2.local/api/v1/auth/login -H "Content-Type: application/json" -d @-
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/status
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/health
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/lqi
+curl -sS -b zgw.cookie -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"scan"}'
+curl -sS -b zgw.cookie -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"lqi_refresh"}'
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/jobs/<job_id>
 ```
 
 ## 10. Sign-off

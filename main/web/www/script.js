@@ -714,10 +714,16 @@ function renderDevices(devices) {
         const rawName = (dev.name || 'Пристрій').trim();
         const displayName = rawName.replace(/\s*0x[0-9a-fA-F]{1,4}\s*$/i, '').trim() || 'Пристрій';
 
+        // null: пристрій не повідомив свій стан або перестав відповідати
+        const [stateClass, stateText] = dev.on === true ? ['dev-state-on', 'Увімкнено']
+            : dev.on === false ? ['dev-state-off', 'Вимкнено']
+                : ['dev-state-unknown', 'Стан невідомий'];
+
         li.innerHTML = `
             <div class="dev-info">
                 <strong>${escapeHtml(displayName)}</strong>
                 <small>Addr: ${addrHex}</small>
+                <span class="dev-state ${stateClass}">${stateText}</span>
             </div>
             <div class="dev-actions">
                 <button class="btn-on">${ICONS.on} ON</button>

@@ -181,6 +181,11 @@ esp_err_t zigbee_service_send_on_off(zigbee_service_handle_t handle, uint16_t sh
     return handle->runtime_ops->send_on_off(short_addr, endpoint, on_off);
 }
 
+gateway_on_off_state_t zigbee_service_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr)
+{
+    return handle ? device_service_get_on_off(handle->device_service, short_addr) : GATEWAY_ON_OFF_UNKNOWN;
+}
+
 int zigbee_service_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out, size_t max_items)
 {
     if (!service_ready(handle)) {

@@ -307,6 +307,16 @@
         window.fetch = onlineFetch;
         addResult(lostPolls === 2, 'wifi scan survives a short connection loss');
 
+        const shownState = (on) => {
+            window.renderDevices([{ short_addr: 0x1001, name: 'Lamp A', on }]);
+            const badge = document.querySelector('#deviceList .dev-state');
+            return `${badge.className} ${badge.textContent}`;
+        };
+        addResult(shownState(true) === 'dev-state dev-state-on Увімкнено' &&
+            shownState(false) === 'dev-state dev-state-off Вимкнено' &&
+            shownState(null) === 'dev-state dev-state-unknown Стан невідомий' &&
+            shownState(undefined) === 'dev-state dev-state-unknown Стан невідомий', 'device list shows on, off and unknown state');
+
         const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
         window.fetch = ((inner) => async (url, options = {}) => {
             const resp = await inner(url, options);

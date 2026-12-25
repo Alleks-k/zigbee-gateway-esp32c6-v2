@@ -4,12 +4,19 @@
 
 #include "gateway_status.h"
 
+/* Kept in RAM only and matched by IEEE address, so it survives a short address change. */
+typedef struct {
+    gateway_ieee_addr_t ieee_addr;
+    gateway_on_off_state_t state; /* GATEWAY_ON_OFF_UNKNOWN marks a free entry */
+} device_on_off_entry_t;
+
 struct device_service {
     void *lock_handle;
     const device_service_lock_port_t *lock_port;
     const device_service_repo_port_t *repo_port;
     zb_device_t devices[MAX_DEVICES];
     int device_count;
+    device_on_off_entry_t on_off[MAX_DEVICES];
     device_service_on_list_changed_fn on_list_changed;
     device_service_on_delete_request_fn on_delete_request;
     void *notifier_ctx;

@@ -36,6 +36,14 @@ esp_err_t api_usecase_get_network_status(api_usecases_handle_t handle, zigbee_ne
     return gateway_device_zigbee_get_network_status(handle->zigbee_service, out_status);
 }
 
+gateway_on_off_state_t api_usecase_get_on_off(api_usecases_handle_t handle, uint16_t short_addr)
+{
+    if (!handle || api_usecases_require_zigbee(handle) != ESP_OK) {
+        return GATEWAY_ON_OFF_UNKNOWN;
+    }
+    return gateway_device_zigbee_get_on_off(handle->zigbee_service, short_addr);
+}
+
 int api_usecase_get_devices_snapshot(api_usecases_handle_t handle, zb_device_t *out_devices, int max_devices)
 {
     if (!handle) {

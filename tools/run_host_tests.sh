@@ -183,4 +183,22 @@ cc -std=c11 -Wall -Wextra -Werror \
 
 "${BUILD_DIR}/ap_password_host_test"
 
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/tests/host/include" \
+    -I"${ROOT_DIR}/tests/host/include_zigbee" \
+    -I"${ROOT_DIR}/components/gateway_app/include" \
+    -I"${ROOT_DIR}/components/gateway_app/src" \
+    -I"${ROOT_DIR}/components/gateway_core/include" \
+    -I"${ROOT_DIR}/components/gateway_core_state/include" \
+    -I"${ROOT_DIR}/components/gateway_core_zigbee/include" \
+    -I"${ROOT_DIR}/components/gateway_shared_config/include" \
+    "${ROOT_DIR}/tests/host/on_off_poll_host_test.c" \
+    "${ROOT_DIR}/components/gateway_app/src/gateway_zigbee_runtime_on_off.c" \
+    "${ROOT_DIR}/components/gateway_core/src/device_service.c" \
+    "${ROOT_DIR}/components/gateway_core/src/device_service_persistence.c" \
+    "${ROOT_DIR}/components/gateway_core/src/device_service_rules.c" \
+    -o "${BUILD_DIR}/on_off_poll_host_test"
+
+"${BUILD_DIR}/on_off_poll_host_test"
+
 echo "All host tests passed."

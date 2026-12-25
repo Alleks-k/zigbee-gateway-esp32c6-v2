@@ -35,4 +35,7 @@ gateway_status_t device_service_set_notifier(device_service_handle_t handle, con
 gateway_status_t device_service_add_with_ieee(device_service_handle_t handle, uint16_t addr, gateway_ieee_addr_t ieee);
 gateway_status_t device_service_update_name(device_service_handle_t handle, uint16_t addr, const char *new_name);
 gateway_status_t device_service_delete(device_service_handle_t handle, uint16_t addr);
+/* Last On/Off state reported by the device. Listeners are notified only when it changes. */
+gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint16_t addr, gateway_on_off_state_t state);
+gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t addr);
 int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out, size_t max_items);

@@ -176,6 +176,13 @@ esp_err_t gateway_device_zigbee_get_network_status(zigbee_service_handle_t handl
     return ESP_OK;
 }
 
+gateway_on_off_state_t gateway_device_zigbee_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr)
+{
+    (void)handle;
+    (void)short_addr;
+    return GATEWAY_ON_OFF_UNKNOWN;
+}
+
 int gateway_device_zigbee_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out_devices, int max_devices)
 {
     (void)handle;

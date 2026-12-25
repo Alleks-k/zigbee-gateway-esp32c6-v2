@@ -11,6 +11,9 @@
 #include "state_store.h"
 #include "zigbee_service.h"
 
+/* Twice the device list: a device that joins is handled here before the list has its new address. */
+#define ON_OFF_POLL_ENTRIES (2 * MAX_DEVICES)
+
 typedef struct {
     uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
     bool responsive;     /* answered an On/Off read since it was last seen joining */
@@ -23,7 +26,7 @@ struct gateway_zigbee_runtime {
     device_service_handle_t device_service;
     gateway_state_handle_t gateway_state;
     zigbee_service_handle_t zigbee_service;
-    on_off_poll_entry_t on_off_poll[MAX_DEVICES];
+    on_off_poll_entry_t on_off_poll[ON_OFF_POLL_ENTRIES];
     uint32_t on_off_poll_tick;
     bool on_off_poll_running;
 };

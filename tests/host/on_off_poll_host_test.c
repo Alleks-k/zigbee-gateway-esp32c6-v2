@@ -1,0 +1,310 @@
+/* Runs the On/Off polling against simulated lamps and a simulated clock. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gateway_zigbee_runtime_internal.h"
+
+#define SECOND 1000u
+#define MAX_ALARMS 32
+
+typedef struct {
+    uint16_t short_addr;
+    bool powered;
+    uint8_t on;
+    int lost_reads;
+    int reads;
+} lamp_t;
+
+static struct gateway_zigbee_runtime g_runtime;
+static struct {
+    esp_zb_callback_t cb;
+    uint8_t param;
+    uint32_t at;
+} g_alarms[MAX_ALARMS];
+static uint32_t g_now;
+static lamp_t g_lamps[MAX_DEVICES];
+static int g_lamp_count;
+static int g_binds;
+static int g_report_configs;
+
+gateway_zigbee_runtime_handle_t gateway_zigbee_runtime_get_active(void)
+{
+    return &g_runtime;
+}
+
+void esp_zb_scheduler_alarm(esp_zb_callback_t cb, uint8_t param, uint32_t time)
+{
+    for (int i = 0; i < MAX_ALARMS; i++) {
+        if (!g_alarms[i].cb) {
+            g_alarms[i].cb = cb;
+            g_alarms[i].param = param;
+            g_alarms[i].at = g_now + time;
+            return;
+        }
+    }
+    assert(!"too many alarms");
+}
+
+void esp_zb_scheduler_alarm_cancel(esp_zb_callback_t cb, uint8_t param)
+{
+    for (int i = 0; i < MAX_ALARMS; i++) {
+        if (g_alarms[i].cb == cb && g_alarms[i].param == param) {
+            g_alarms[i].cb = NULL;
+        }
+    }
+}
+
+void esp_zb_get_long_address(esp_zb_ieee_addr_t addr)
+{
+    memset(addr, 9, sizeof(esp_zb_ieee_addr_t));
+}
+
+void esp_zb_zdo_device_bind_req(esp_zb_zdo_bind_req_param_t *req, esp_zb_zdo_bind_callback_t cb, void *ctx)
+{
+    assert(req->cluster_id == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF);
+    assert(req->dst_address_u.addr_long[0] == 9);
+    g_binds++;
+    cb(ESP_ZB_ZDP_STATUS_SUCCESS, ctx);
+}
+
+uint8_t esp_zb_zcl_config_report_cmd_req(esp_zb_zcl_config_report_cmd_t *cmd)
+{
+    assert(cmd->record_number == 1 && cmd->record_field->attrType == ESP_ZB_ZCL_ATTR_TYPE_BOOL);
+    g_report_configs++;
+    return 0;
+}
+
+static void lamp_sends_state(lamp_t *lamp)
+{
+    esp_zb_zcl_addr_t src = {.addr_type = ESP_ZB_ZCL_ADDR_TYPE_SHORT, .u.short_addr = lamp->short_addr};
+    esp_zb_zcl_attribute_t attribute = {
+        .id = ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID,
+        .data = {.type = ESP_ZB_ZCL_ATTR_TYPE_BOOL, .size = 1, .value = &lamp->on},
+    };
+    on_off_handle_value(&g_runtime, &src, 1, &attribute);
+}
+
+uint8_t esp_zb_zcl_read_attr_cmd_req(esp_zb_zcl_read_attr_cmd_t *cmd)
+{
+    assert(cmd->attr_number == 1 && cmd->attr_field[0] == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
+    for (int i = 0; i < g_lamp_count; i++) {
+        lamp_t *lamp = &g_lamps[i];
+        if (lamp->short_addr != cmd->zcl_basic_cmd.dst_addr_u.addr_short) {
+            continue;
+        }
+        lamp->reads++;
+        if (lamp->lost_reads > 0) {
+            lamp->lost_reads--;
+        } else if (lamp->powered) {
+            lamp_sends_state(lamp);
+        }
+    }
+    return 0;
+}
+
+static gateway_status_t lock_create(void *ctx, void **out_lock)
+{
+    (void)ctx;
+    *out_lock = &g_runtime;
+    return GATEWAY_STATUS_OK;
+}
+
+static void lock_noop(void *ctx, void *lock)
+{
+    (void)ctx;
+    (void)lock;
+}
+
+static gateway_status_t repo_load(void *ctx, gateway_device_record_t *devices, size_t max_devices, int *device_count,
+                                  bool *loaded)
+{
+    (void)ctx;
+    (void)devices;
+    (void)max_devices;
+    *device_count = 0;
+    *loaded = false;
+    return GATEWAY_STATUS_OK;
+}
+
+static gateway_status_t repo_save(void *ctx, const gateway_device_record_t *devices, size_t max_devices, int device_count)
+{
+    (void)ctx;
+    (void)devices;
+    (void)max_devices;
+    (void)device_count;
+    return GATEWAY_STATUS_OK;
+}
+
+static void add_to_list(int lamp, uint16_t short_addr)
+{
+    gateway_ieee_addr_t ieee = {(uint8_t)(lamp + 1)};
+    assert(device_service_add_with_ieee(g_runtime.device_service, short_addr, ieee) == GATEWAY_STATUS_OK);
+}
+
+static void set_up(int lamp_count)
+{
+    static const device_service_lock_port_t lock_port = {
+        .create = lock_create, .destroy = lock_noop, .enter = lock_noop, .exit = lock_noop};
+    static const device_service_repo_port_t repo_port = {.load = repo_load, .save = repo_save};
+    device_service_init_params_t params = {.lock_port = &lock_port, .repo_port = &repo_port};
+
+    if (g_runtime.device_service) {
+        device_service_destroy(g_runtime.device_service);
+    }
+    memset(&g_runtime, 0, sizeof(g_runtime));
+    memset(g_alarms, 0, sizeof(g_alarms));
+    memset(g_lamps, 0, sizeof(g_lamps));
+    g_now = 0;
+    g_binds = 0;
+    g_report_configs = 0;
+    g_lamp_count = lamp_count;
+    assert(device_service_create_with_params(&params, &g_runtime.device_service) == GATEWAY_STATUS_OK);
+    assert(device_service_init(g_runtime.device_service) == GATEWAY_STATUS_OK);
+    for (int i = 0; i < lamp_count; i++) {
+        g_lamps[i] = (lamp_t){.short_addr = (uint16_t)(0x100 + i), .powered = true, .on = 1};
+        add_to_list(i, g_lamps[i].short_addr);
+    }
+    on_off_poll_start(&g_runtime);
+}
+
+static void run_for(uint32_t ms)
+{
+    uint32_t end = g_now + ms;
+    for (;;) {
+        int next = -1;
+        for (int i = 0; i < MAX_ALARMS; i++) {
+            if (g_alarms[i].cb && (next < 0 || g_alarms[i].at < g_alarms[next].at)) {
+                next = i;
+            }
+        }
+        if (next < 0 || g_alarms[next].at > end) {
+            break;
+        }
+        g_now = g_alarms[next].at;
+        esp_zb_callback_t cb = g_alarms[next].cb;
+        g_alarms[next].cb = NULL;
+        cb(g_alarms[next].param);
+    }
+    g_now = end;
+}
+
+static gateway_on_off_state_t shown(uint16_t short_addr)
+{
+    return device_service_get_on_off(g_runtime.device_service, short_addr);
+}
+
+static void test_every_device_is_read_soon_after_start(void)
+{
+    set_up(MAX_DEVICES);
+    run_for(10 * SECOND);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        assert(shown((uint16_t)(0x100 + i)) == GATEWAY_ON_OFF_ON);
+    }
+    assert(g_binds == MAX_DEVICES && g_report_configs == MAX_DEVICES);
+}
+
+static void test_reports_and_commands_update_the_state(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_lamps[0].on = 0;
+    lamp_sends_state(&g_lamps[0]);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF);
+
+    g_lamps[0].on = 1;
+    on_off_read_soon(&g_runtime, 0x100, false);
+    run_for(SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    assert(g_binds == 1);
+}
+
+static void test_power_loss_makes_the_state_unknown(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_lamps[0].powered = false;
+    run_for(130 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_UNKNOWN);
+
+    /* It keeps being asked, so it is noticed even without a new announce. */
+    g_lamps[0].powered = true;
+    run_for(31 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+}
+
+static void test_power_loss_right_after_an_announce(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    on_off_read_soon(&g_runtime, 0x100, true);
+    g_lamps[0].powered = false;
+    run_for(130 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_UNKNOWN);
+}
+
+static void test_two_lost_reads_do_not_matter(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_lamps[0].lost_reads = 2;
+    for (int i = 0; i < 130; i++) {
+        run_for(SECOND);
+        assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    }
+    assert(g_lamps[0].lost_reads == 0);
+}
+
+static void test_lost_first_read_is_retried_soon(void)
+{
+    set_up(1);
+    g_lamps[0].lost_reads = 1;
+    run_for(40 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+
+    /* The same after a join, when the lamp comes back in another state. */
+    g_lamps[0].on = 0;
+    g_lamps[0].lost_reads = 1;
+    on_off_read_soon(&g_runtime, 0x100, true);
+    run_for(35 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF);
+}
+
+static void test_join_with_new_address_and_a_full_list(void)
+{
+    set_up(MAX_DEVICES);
+    run_for(10 * SECOND);
+    g_lamps[3].on = 0;
+    g_lamps[3].short_addr = 0x999;
+    /* As on the device: the announce is handled before the list learns the new address. */
+    on_off_read_soon(&g_runtime, 0x999, true);
+    add_to_list(3, 0x999);
+    run_for(2 * SECOND);
+    assert(shown(0x999) == GATEWAY_ON_OFF_OFF);
+}
+
+static void test_devices_that_never_answer_are_asked_rarely(void)
+{
+    set_up(1);
+    g_lamps[0].powered = false;
+    run_for(120 * SECOND);
+    int reads = g_lamps[0].reads;
+    assert(reads >= 3);
+    run_for(3600 * SECOND);
+    assert(g_lamps[0].reads - reads <= 13);
+}
+
+int main(void)
+{
+    printf("Running host tests: on_off_poll_host_test\n");
+    test_every_device_is_read_soon_after_start();
+    test_reports_and_commands_update_the_state();
+    test_power_loss_makes_the_state_unknown();
+    test_power_loss_right_after_an_announce();
+    test_two_lost_reads_do_not_matter();
+    test_lost_first_read_is_retried_soon();
+    test_join_with_new_address_and_a_full_list();
+    test_devices_that_never_answer_are_asked_rarely();
+    printf("Host tests passed: on_off_poll_host_test\n");
+    return 0;
+}

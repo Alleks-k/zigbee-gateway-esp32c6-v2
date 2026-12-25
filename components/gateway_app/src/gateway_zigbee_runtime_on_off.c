@@ -17,9 +17,10 @@ static const char *TAG = "ZIGBEE_ON_OFF";
 /* One device slot per tick, so each device is asked every 30 s with 10 slots. */
 #define POLL_TICK_MS 3000
 #define POLL_FIRST_ROUND_TICK_MS 500
-/* Devices that never answered, such as sensors, are asked only every tenth round. */
+/* Devices that do not answer after joining, such as sensors, are asked only every tenth round. */
 #define UNRESPONSIVE_ROUND_INTERVAL 10
-#define MAX_UNANSWERED 2
+/* After this many polls in a row without an answer the state is unknown. */
+#define MAX_UNANSWERED 3
 #define READ_AFTER_COMMAND_MS 400
 #define READ_AFTER_JOIN_MS 1500
 #define REPORT_MAX_INTERVAL_S 300
@@ -39,7 +40,7 @@ static on_off_poll_entry_t *poll_entry(gateway_zigbee_runtime_handle_t handle, u
     if (short_addr == 0) {
         return NULL;
     }
-    for (int i = 0; i < MAX_DEVICES; i++) {
+    for (int i = 0; i < ON_OFF_POLL_ENTRIES; i++) {
         if (handle->on_off_poll[i].short_addr == short_addr) {
             return &handle->on_off_poll[i];
         }
@@ -47,7 +48,7 @@ static on_off_poll_entry_t *poll_entry(gateway_zigbee_runtime_handle_t handle, u
 
     zb_device_t devices[MAX_DEVICES];
     int count = device_service_get_snapshot(handle->device_service, devices, MAX_DEVICES);
-    for (int i = 0; i < MAX_DEVICES; i++) {
+    for (int i = 0; i < ON_OFF_POLL_ENTRIES; i++) {
         on_off_poll_entry_t *entry = &handle->on_off_poll[i];
         if (entry->short_addr == 0 || !device_in_list(devices, count, entry->short_addr)) {
             *entry = (on_off_poll_entry_t){.short_addr = short_addr};
@@ -129,7 +130,7 @@ static void set_up_reporting(gateway_zigbee_runtime_handle_t handle, uint16_t sh
 static void read_soon_cb(uint8_t index)
 {
     gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
-    if (handle && index < MAX_DEVICES && handle->on_off_poll[index].short_addr != 0) {
+    if (handle && index < ON_OFF_POLL_ENTRIES && handle->on_off_poll[index].short_addr != 0) {
         send_read(handle->on_off_poll[index].short_addr);
     }
 }
@@ -168,12 +169,17 @@ static void poll_tick_cb(uint8_t param)
     if (!entry) {
         return;
     }
-    if (!entry->responsive && (tick / MAX_DEVICES) % UNRESPONSIVE_ROUND_INTERVAL != 0) {
-        return;
-    }
-    if (entry->responsive && entry->unanswered <= MAX_UNANSWERED && ++entry->unanswered > MAX_UNANSWERED) {
-        ESP_LOGW(TAG, "Device 0x%04x stopped answering", entry->short_addr);
-        (void)device_service_set_on_off(handle->device_service, entry->short_addr, GATEWAY_ON_OFF_UNKNOWN);
+    if (entry->unanswered >= MAX_UNANSWERED) {
+        /* The state can be known even if the device has not answered since it joined: it may have lost power again. */
+        if (device_service_get_on_off(handle->device_service, entry->short_addr) != GATEWAY_ON_OFF_UNKNOWN) {
+            ESP_LOGW(TAG, "Device 0x%04x stopped answering", entry->short_addr);
+            (void)device_service_set_on_off(handle->device_service, entry->short_addr, GATEWAY_ON_OFF_UNKNOWN);
+        }
+        if (!entry->responsive && (tick / MAX_DEVICES) % UNRESPONSIVE_ROUND_INTERVAL != 0) {
+            return;
+        }
+    } else {
+        entry->unanswered++;
     }
     send_read(entry->short_addr);
 }

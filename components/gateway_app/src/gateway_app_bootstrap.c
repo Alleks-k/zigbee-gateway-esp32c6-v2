@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_spiffs.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -124,8 +125,22 @@ static esp_err_t gateway_app_nvs_init(void)
     return ret;
 }
 
+/*
+ * A reset over USB-Serial/JTAG (flashing, opening the port) while Zigbee is running leaves the shared radio unable to
+ * receive Wi-Fi. A software restart resets the radio as well. The next boot reports ESP_RST_SW, so this cannot loop.
+ */
+static void gateway_app_recover_radio_after_usb_reset(void)
+{
+    if (esp_reset_reason() == ESP_RST_USB) {
+        ESP_LOGW(TAG, "Restarting once more: the radio may not work after a reset over USB");
+        esp_restart();
+    }
+}
+
 void gateway_app_start(void)
 {
+    gateway_app_recover_radio_after_usb_reset();
+
     ESP_ERROR_CHECK(gateway_app_nvs_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

@@ -6,6 +6,7 @@
 #include "freertos/semphr.h"
 
 static const char *NVS_NAMESPACE = "storage";
+static const char *KEY_WEB_AUTH = "web_auth";
 static SemaphoreHandle_t s_config_mutex = NULL;
 
 static esp_err_t config_lock(void)
@@ -119,6 +120,78 @@ esp_err_t config_repository_clear_wifi_credentials(void)
     }
 
     err = erase_wifi_keys_locked();
+    config_unlock();
+    return err;
+}
+
+esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    if (!out || out_size == 0 || !out_len || !found) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_len = 0;
+    *found = false;
+
+    esp_err_t err = config_lock();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    storage_kv_handle_t handle = NULL;
+    err = storage_kv_open_readonly(NVS_NAMESPACE, &handle);
+    if (err == ESP_OK) {
+        err = storage_kv_get_blob(handle, KEY_WEB_AUTH, out, out_size, out_len, found);
+        storage_kv_close(handle);
+    } else if (err == ESP_ERR_NOT_FOUND) {
+        err = ESP_OK;
+    }
+
+    config_unlock();
+    return err;
+}
+
+esp_err_t config_repository_save_web_auth(const void *record, size_t len)
+{
+    if (!record || len == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t err = config_lock();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    storage_kv_handle_t handle = NULL;
+    err = storage_kv_open_readwrite(NVS_NAMESPACE, &handle);
+    if (err == ESP_OK) {
+        err = storage_kv_set_blob(handle, KEY_WEB_AUTH, record, len);
+        if (err == ESP_OK) {
+            err = storage_kv_commit(handle);
+        }
+        storage_kv_close(handle);
+    }
+
+    config_unlock();
+    return err;
+}
+
+esp_err_t config_repository_clear_web_auth(void)
+{
+    esp_err_t err = config_lock();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    storage_kv_handle_t handle = NULL;
+    err = storage_kv_open_readwrite(NVS_NAMESPACE, &handle);
+    if (err == ESP_OK) {
+        err = storage_kv_erase_key(handle, KEY_WEB_AUTH, NULL);
+        if (err == ESP_OK) {
+            err = storage_kv_commit(handle);
+        }
+        storage_kv_close(handle);
+    }
+
     config_unlock();
     return err;
 }

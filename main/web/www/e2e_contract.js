@@ -84,6 +84,34 @@
     };
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
+    const auth = { configured: false, authenticated: false, password: '' };
+    function authRoute(action, options, jsonResponse) {
+        const body = options.body ? JSON.parse(options.body) : {};
+        const fail = (status, code, message) => jsonResponse({ status: 'error', error: { code, message } }, status);
+        const signIn = () => {
+            auth.authenticated = true;
+            return jsonResponse({ status: 'ok', data: { message: 'Signed in' } });
+        };
+        switch (action) {
+        case 'status':
+            return jsonResponse({ status: 'ok', data: { configured: auth.configured, authenticated: auth.authenticated } });
+        case 'setup':
+            auth.configured = true;
+            auth.password = body.password;
+            return signIn();
+        case 'login':
+            if (body.password === 'locked-out') return fail(429, 'too_many_attempts', 'Too many attempts, retry in 42 s');
+            return body.password === auth.password ? signIn() : fail(403, 'wrong_password', 'Wrong password');
+        case 'password':
+            if (body.old_password !== auth.password) return fail(403, 'wrong_password', 'Wrong password');
+            auth.password = body.password;
+            return signIn();
+        default:
+            auth.authenticated = false;
+            return jsonResponse({ status: 'ok', data: {} });
+        }
+    }
+
     window.WebSocket = MockWebSocket;
     window.fetch = async (url, options = {}) => {
         const method = (options.method || 'GET').toUpperCase();
@@ -96,6 +124,12 @@
             });
         }
 
+        if (path.includes('/api/v1/auth/')) {
+            return authRoute(path.split('/auth/')[1], options, jsonResponse);
+        }
+        if (!auth.authenticated) {
+            return jsonResponse({ status: 'error', error: { code: 'unauthorized', message: 'Sign in required' } }, 401);
+        }
         if (path.endsWith('/api/v1/status') && method === 'GET') {
             return jsonResponse(statusPayload);
         }
@@ -128,6 +162,24 @@
         resultsEl.innerHTML = '';
         addResult(true, 'Harness started');
 
+        const byId = (id) => document.getElementById(id);
+        const overlayShown = () => byId('authOverlay').style.display === 'block';
+        const submitAuthForm = (password, repeat) => {
+            byId('authPassword').value = password;
+            byId('authRepeat').value = repeat || '';
+            byId('authForm').requestSubmit();
+        };
+        await waitFor(overlayShown, 2000, 'setup screen');
+        addResult(byId('authRepeatRow').style.display === 'block' && MockWebSocket.instances.length === 0,
+            'first visit asks to set a password and loads nothing else');
+        submitAuthForm('short', 'short');
+        addResult(byId('authError').textContent.includes('щонайменше 8'), 'short password is refused');
+        submitAuthForm('first password', 'other password');
+        addResult(byId('authError').textContent.includes('не збігаються') && !auth.configured, 'mismatched passwords are refused');
+        submitAuthForm('first password', 'first password');
+        await waitFor(() => !overlayShown(), 2000, 'setup done');
+        addResult(auth.password === 'first password', 'setup signs in');
+
         await waitFor(() => MockWebSocket.instances.length > 0, 1000, 'websocket init');
         await waitFor(() => {
             const ws = document.getElementById('ws-status');
@@ -140,6 +192,26 @@
 
         await waitFor(() => document.getElementById('wifiState').textContent.includes('STA Connected'), 2000, 'health wifi');
         addResult(true, 'health contract rendered to DOM');
+
+        auth.authenticated = false; // the gateway rebooted
+        window.fetchStatus();
+        await waitFor(overlayShown, 2000, 'login screen');
+        addResult(byId('authRepeatRow').style.display === 'none', 'expired session asks to sign in');
+        submitAuthForm('wrong password');
+        await waitFor(() => byId('authError').textContent === 'Неправильний пароль.', 2000, 'wrong password text');
+        submitAuthForm('locked-out');
+        await waitFor(() => byId('authError').textContent.includes('через 42 с'), 2000, 'lock text');
+        addResult(overlayShown(), 'wrong password and lock are explained');
+        submitAuthForm('first password');
+        await waitFor(() => !overlayShown(), 2000, 'login');
+        addResult(MockWebSocket.instances.length === 1, 'signing in again does not duplicate the WebSocket');
+
+        byId('oldPassword').value = 'first password';
+        byId('newPassword').value = byId('newPasswordRepeat').value = 'second password';
+        byId('passwordForm').requestSubmit();
+        await waitFor(() => auth.password === 'second password', 2000, 'password change');
+        await waitFor(() => byId('newPassword').value === '', 2000, 'password fields cleared');
+        addResult(!overlayShown(), 'password change keeps this page signed in');
 
         const ws = MockWebSocket.instances[0];
         ws.emitJson({

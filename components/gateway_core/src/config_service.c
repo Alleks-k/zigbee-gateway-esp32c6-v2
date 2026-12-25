@@ -138,12 +138,31 @@ gateway_status_t config_service_load_wifi_credentials(char *ssid, size_t ssid_si
     return GATEWAY_STATUS_OK;
 }
 
+gateway_status_t config_service_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    return gateway_persistence_config_load_web_auth(out, out_size, out_len, found);
+}
+
+gateway_status_t config_service_save_web_auth(const void *record, size_t len)
+{
+    return gateway_persistence_config_save_web_auth(record, len);
+}
+
+gateway_status_t config_service_clear_web_auth(void)
+{
+    return gateway_persistence_config_clear_web_auth();
+}
+
 gateway_status_t config_service_factory_reset(void)
 {
     /* Slow partition erases first: the device list may be saved again while they run. */
     gateway_status_t zb_storage_status = gateway_persistence_partitions_erase_zigbee_storage();
     gateway_status_t zb_fct_status = gateway_persistence_partitions_erase_zigbee_factory();
     gateway_status_t wifi_status = gateway_persistence_config_clear_wifi_credentials();
+    gateway_status_t web_auth_status = gateway_persistence_config_clear_web_auth();
+    if (wifi_status == GATEWAY_STATUS_OK) {
+        wifi_status = web_auth_status;
+    }
     gateway_status_t devices_status = gateway_persistence_devices_clear();
 
     s_last_factory_reset_report.wifi_err = wifi_status;

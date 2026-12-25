@@ -18,5 +18,10 @@ gateway_status_t config_service_save_wifi_credentials(const char *ssid, const ch
 gateway_status_t config_service_load_wifi_credentials(char *ssid, size_t ssid_size,
                                                       char *password, size_t password_size,
                                                       bool *loaded_from_storage);
+/* Opaque record owned by gateway_web_auth. A missing record is success with *found == false. */
+gateway_status_t config_service_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found);
+gateway_status_t config_service_save_web_auth(const void *record, size_t len);
+gateway_status_t config_service_clear_web_auth(void);
+/* Clears Wi-Fi, the web password, devices and Zigbee data. A web password error is reported as wifi_err. */
 gateway_status_t config_service_factory_reset(void);
 gateway_status_t config_service_get_last_factory_reset_report(config_service_factory_reset_report_t *out_report);

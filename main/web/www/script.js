@@ -47,7 +47,26 @@ function apiUrl(path) {
     return API_BASE + path;
 }
 
+let appStarted = false;
+let signedOut = true;
+
 document.addEventListener('DOMContentLoaded', () => {
+    bindAuthForms();
+    checkAuth();
+});
+
+/** Запускається один раз після входу; після повторного входу лише оновлює дані. */
+function startApp() {
+    signedOut = false;
+    if (appStarted) {
+        fetchStatus();
+        fetchHealth();
+        wsRetryAttempt = 0;
+        if (!wsConnected && !wsReconnectTimer) initWebSocket();
+        return;
+    }
+    appStarted = true;
+
     // Завантажуємо статус при завантаженні сторінки
     fetchStatus();
     fetchHealth();
@@ -72,13 +91,156 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // WS is primary; periodic status refresh is a safety fallback.
-    setInterval(fetchStatus, 10000);
+    setInterval(() => {
+        if (!signedOut) fetchStatus();
+    }, 10000);
     setInterval(() => {
         updateLqiMeta(currentLqiMeta);
         updateLqiAgeCells();
     }, 5000);
     setInterval(maybeAutoRefreshLqi, 2000);
-});
+}
+
+/* --- Вхід --- */
+
+async function checkAuth() {
+    try {
+        const resp = await requestJson(apiUrl('/auth/status'));
+        const state = resp.data || {};
+        if (state.authenticated) {
+            hideAuth();
+            startApp();
+        } else {
+            showAuth(state.configured ? 'login' : 'setup');
+        }
+    } catch (err) {
+        console.error('Auth status error:', err);
+        setTimeout(checkAuth, 3000);
+    }
+}
+
+function showAuth(mode) {
+    signedOut = true;
+    const overlay = document.getElementById('authOverlay');
+    if (!overlay) return;
+    const setup = mode === 'setup';
+    overlay.dataset.mode = mode;
+    updateElementText('authTitle', setup ? 'Придумайте пароль адміністратора' : 'Вхід');
+    updateElementText('authHint', setup
+        ? 'Він захищає керування шлюзом. Якщо забудете його, утримуйте кнопку BOOT на платі 10 секунд.'
+        : 'Введіть пароль адміністратора.');
+    updateElementText('authSubmit', setup ? 'Зберегти пароль' : 'Увійти');
+    updateElementText('authError', '');
+    document.getElementById('authRepeatRow').style.display = setup ? 'block' : 'none';
+    const pass = document.getElementById('authPassword');
+    pass.autocomplete = setup ? 'new-password' : 'current-password';
+    if (overlay.style.display !== 'block') {
+        pass.value = '';
+        document.getElementById('authRepeat').value = '';
+        overlay.style.display = 'block';
+        pass.focus();
+    }
+}
+
+function hideAuth() {
+    const overlay = document.getElementById('authOverlay');
+    if (overlay) overlay.style.display = 'none';
+}
+
+function newPasswordProblem(password, repeat) {
+    const bytes = new TextEncoder().encode(password).length;
+    if (bytes < 8) return 'Пароль має містити щонайменше 8 символів.';
+    if (bytes > 64) return 'Пароль задовгий: до 64 латинських або 32 українських символів.';
+    if (password !== repeat) return 'Паролі не збігаються.';
+    return '';
+}
+
+function authErrorText(err) {
+    if (err.code === 'wrong_password') return 'Неправильний пароль.';
+    if (err.code === 'too_many_attempts') {
+        const wait = /(\d+) s/.exec(err.message);
+        return `Забагато спроб. Спробуйте ще раз через ${wait ? wait[1] : 30} с.`;
+    }
+    return err.message || 'Помилка з\'єднання зі шлюзом';
+}
+
+function postAuth(path, body) {
+    return requestJson(apiUrl(path), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+    });
+}
+
+async function submitAuth() {
+    const setup = document.getElementById('authOverlay').dataset.mode === 'setup';
+    const passInput = document.getElementById('authPassword');
+    const repeatInput = document.getElementById('authRepeat');
+    const problem = setup ? newPasswordProblem(passInput.value, repeatInput.value) : '';
+    if (problem) {
+        updateElementText('authError', problem);
+        return;
+    }
+    setButtonBusy('authSubmit', true);
+    try {
+        await postAuth(setup ? '/auth/setup' : '/auth/login', { password: passInput.value });
+        passInput.value = '';
+        repeatInput.value = '';
+        hideAuth();
+        startApp();
+    } catch (err) {
+        if (err.code === 'already_configured' || err.code === 'setup_required') {
+            await checkAuth();
+        }
+        updateElementText('authError', authErrorText(err));
+    } finally {
+        setButtonBusy('authSubmit', false);
+    }
+}
+
+async function changePassword() {
+    const oldInput = document.getElementById('oldPassword');
+    const newInput = document.getElementById('newPassword');
+    const repeatInput = document.getElementById('newPasswordRepeat');
+    const problem = newPasswordProblem(newInput.value, repeatInput.value);
+    if (problem) {
+        showToast(problem);
+        return;
+    }
+    setButtonBusy('changePasswordBtn', true);
+    try {
+        await postAuth('/auth/password', { old_password: oldInput.value, password: newInput.value });
+        [oldInput, newInput, repeatInput].forEach((input) => { input.value = ''; });
+        showToast('Пароль змінено. На інших пристроях потрібно увійти знову.');
+    } catch (err) {
+        showToast(authErrorText(err));
+    } finally {
+        setButtonBusy('changePasswordBtn', false);
+    }
+}
+
+async function logout() {
+    try {
+        await postAuth('/auth/logout');
+    } catch (err) {
+        console.error('Logout error:', err);
+    }
+    checkAuth();
+}
+
+function bindAuthForms() {
+    const bind = (id, event, handler) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener(event, (e) => {
+            e.preventDefault();
+            handler();
+        });
+    };
+    bind('authForm', 'submit', submitAuth);
+    bind('passwordForm', 'submit', changePassword);
+    bind('logoutBtn', 'click', logout);
+}
 
 async function requestJson(url, options = {}) {
     const response = await fetch(url, options);
@@ -92,7 +254,10 @@ async function requestJson(url, options = {}) {
         }
     }
     if (!response.ok) {
-        throw new Error((data.error && data.error.message) || data.message || `HTTP ${response.status}`);
+        if (response.status === 401) showAuth('login');
+        const err = new Error((data.error && data.error.message) || data.message || `HTTP ${response.status}`);
+        err.code = (data.error && data.error.code) || '';
+        throw err;
     }
     if (data && data.status && data.status !== 'ok') {
         throw new Error((data.error && data.error.message) || data.message || 'API error');
@@ -204,6 +369,7 @@ function scheduleWsReconnect() {
     console.warn(`WS reconnect scheduled in ${delayMs} ms (attempt ${wsRetryAttempt})`);
     wsReconnectTimer = setTimeout(() => {
         wsReconnectTimer = null;
+        if (signedOut) return; // Після входу з'єднання відкриє startApp()
         initWebSocket();
     }, delayMs);
 }

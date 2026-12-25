@@ -10,3 +10,8 @@ esp_err_t config_repository_load_wifi_credentials(char *ssid, size_t ssid_size,
                                                   bool *loaded);
 esp_err_t config_repository_save_wifi_credentials(const char *ssid, const char *password);
 esp_err_t config_repository_clear_wifi_credentials(void);
+
+/* Opaque record of the web password hash; the owner of the format is gateway_web_auth. */
+esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found);
+esp_err_t config_repository_save_web_auth(const void *record, size_t len);
+esp_err_t config_repository_clear_web_auth(void);

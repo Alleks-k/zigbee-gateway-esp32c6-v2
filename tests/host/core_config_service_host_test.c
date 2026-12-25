@@ -28,6 +28,7 @@ typedef struct {
     char load_password[GATEWAY_WIFI_PASSWORD_MAX_LEN + 1];
 
     esp_err_t clear_wifi_ret;
+    esp_err_t clear_web_auth_ret;
     esp_err_t clear_devices_ret;
     esp_err_t erase_zb_storage_ret;
     esp_err_t erase_zb_fct_ret;
@@ -140,6 +141,27 @@ esp_err_t device_repository_save(const gateway_device_record_t *devices, size_t 
 esp_err_t config_repository_clear_wifi_credentials(void)
 {
     return g_stub.clear_wifi_ret;
+}
+
+esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    (void)out;
+    (void)out_size;
+    *out_len = 0;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_web_auth(const void *record, size_t len)
+{
+    (void)record;
+    (void)len;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_clear_web_auth(void)
+{
+    return g_stub.clear_web_auth_ret;
 }
 
 esp_err_t device_repository_clear(void)

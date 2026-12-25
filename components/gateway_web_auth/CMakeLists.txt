@@ -1,0 +1,14 @@
+idf_component_register(
+    SRCS
+        "src/web_auth.c"
+        "src/web_auth_port.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        gateway_shared_config
+    PRIV_REQUIRES
+        gateway_core
+        esp_timer
+        esp_hw_support
+        mbedtls
+)

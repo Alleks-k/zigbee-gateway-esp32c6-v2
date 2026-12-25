@@ -167,4 +167,12 @@ cc -std=c11 -Wall -Wextra -Werror \
 
 "${BUILD_DIR}/gateway_zigbee_runtime_ctx_host_test"
 
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/components/gateway_web_auth/include" \
+    "${ROOT_DIR}/tests/host/web_auth_host_test.c" \
+    "${ROOT_DIR}/components/gateway_web_auth/src/web_auth.c" \
+    -o "${BUILD_DIR}/web_auth_host_test"
+
+"${BUILD_DIR}/web_auth_host_test"
+
 echo "All host tests passed."

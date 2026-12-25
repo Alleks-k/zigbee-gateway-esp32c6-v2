@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "http_routes.h"
+#include "web_auth.h"
 #include "ws_manager.h"
 #include "mdns_service.h"
 #include "esp_log.h"
@@ -10,6 +11,9 @@
 #endif
 
 static const char *TAG = "WEB_SERVER";
+
+/* Kept across server restarts so that sessions survive them. */
+static web_auth_handle_t s_web_auth;
 
 static void web_server_global_user_ctx_noop_free(void *ctx)
 {
@@ -32,6 +36,13 @@ void start_web_server(ws_manager_handle_t ws_manager, api_usecases_handle_t usec
         ESP_LOGE(TAG, "WS manager and API usecases handles are required");
         return;
     }
+    if (!s_web_auth) {
+        s_web_auth = web_auth_create_default();
+        if (!s_web_auth) {
+            ESP_LOGE(TAG, "No memory for web sign-in: server not started");
+            return;
+        }
+    }
     ws_manager_set_server_with_handle(ws_manager, NULL);
     httpd_config_t httpd_config = HTTPD_DEFAULT_CONFIG();
     httpd_config.server_port = 80;
@@ -49,7 +60,7 @@ void start_web_server(ws_manager_handle_t ws_manager, api_usecases_handle_t usec
     ESP_LOGI(TAG, "Starting Web Server on port %d", httpd_config.server_port);
     if (httpd_start(&server, &httpd_config) == ESP_OK) {
         ws_manager_init_with_handle(ws_manager, server, usecases);
-        if (!http_routes_register(server, ws_manager, usecases)) {
+        if (!http_routes_register(server, ws_manager, usecases, s_web_auth)) {
             ESP_LOGE(TAG, "Web server init failed: one or more URI handlers were not registered");
             httpd_stop(server);
             ws_manager_set_server_with_handle(ws_manager, NULL);

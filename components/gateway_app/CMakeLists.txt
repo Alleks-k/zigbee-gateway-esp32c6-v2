@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "src/gateway_app_bootstrap.c"
         "src/gateway_app_runtime.c"
+        "src/gateway_recovery_button.c"
         "src/gateway_zigbee_runtime_bootstrap.c"
         "src/gateway_zigbee_runtime_signals.c"
         "src/gateway_zigbee_runtime_commands.c"
@@ -27,5 +28,6 @@ idf_component_register(
         esp_timer
         esp_coex
         vfs
+        esp_driver_gpio
         esp_driver_usb_serial_jtag
 )

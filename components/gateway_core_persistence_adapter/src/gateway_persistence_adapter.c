@@ -39,6 +39,21 @@ gateway_status_t gateway_persistence_config_clear_wifi_credentials(void)
     return gateway_status_from_esp_err(config_repository_clear_wifi_credentials());
 }
 
+gateway_status_t gateway_persistence_config_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    return gateway_status_from_esp_err(config_repository_load_web_auth(out, out_size, out_len, found));
+}
+
+gateway_status_t gateway_persistence_config_save_web_auth(const void *record, size_t len)
+{
+    return gateway_status_from_esp_err(config_repository_save_web_auth(record, len));
+}
+
+gateway_status_t gateway_persistence_config_clear_web_auth(void)
+{
+    return gateway_status_from_esp_err(config_repository_clear_web_auth());
+}
+
 gateway_status_t gateway_persistence_devices_load(gateway_device_record_t *devices, size_t max_devices,
                                                   int *device_count, bool *loaded)
 {

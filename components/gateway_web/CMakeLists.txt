@@ -1,16 +1,19 @@
 set(gateway_web_srcs
     "src/web_server.c"
     "src/http_routes.c"
+    "src/web_auth_http.c"
     "gateway_web_placeholder.c")
 
 set(gateway_web_reqs
     gateway_web_api
     gateway_web_ws
     gateway_web_static
+    gateway_web_auth
     esp_http_server)
 
 set(gateway_web_priv_reqs
-)
+    json
+    mbedtls)
 
 set(gateway_web_priv_include_dirs
 )

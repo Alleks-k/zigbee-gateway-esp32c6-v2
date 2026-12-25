@@ -1,4 +1,5 @@
 #include "wifi_init.h"
+#include "ap_password.h"
 #include "esp_log.h"
 #include "wifi_context.h"
 #include "wifi_sta.h"
@@ -90,6 +91,7 @@ esp_err_t wifi_init_sta_and_wait(wifi_runtime_ctx_t *ctx)
     if (!ctx->gateway_state || !ctx->wifi_service || !ctx->system_service) {
         return ESP_ERR_INVALID_STATE;
     }
+    ap_password_prepare();
 #if CONFIG_GATEWAY_SELF_TEST_APP
     wifi_init_apply_default_ops_if_needed(ctx);
     if (ctx->ops.net_platform_services_init) {

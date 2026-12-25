@@ -225,7 +225,21 @@ async function changePassword() {
     }
 }
 
+async function showApPassword() {
+    setButtonBusy('showApPasswordBtn', true);
+    try {
+        const resp = await requestJson(apiUrl('/settings/ap'));
+        updateElementText('apPassword', resp.data.password);
+    } catch (err) {
+        console.error('AP password error:', err);
+        showToast('Не вдалося отримати пароль точки доступу.');
+    } finally {
+        setButtonBusy('showApPasswordBtn', false);
+    }
+}
+
 async function logout() {
+    updateElementText('apPassword', '');
     try {
         await postAuth('/auth/logout');
     } catch (err) {
@@ -246,6 +260,7 @@ function bindAuthForms() {
     bind('authForm', 'submit', submitAuth);
     bind('passwordForm', 'submit', changePassword);
     bind('logoutBtn', 'click', logout);
+    bind('showApPasswordBtn', 'click', showApPassword);
 }
 
 async function requestJson(url, options = {}) {

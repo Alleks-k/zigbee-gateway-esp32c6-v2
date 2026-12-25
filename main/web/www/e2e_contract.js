@@ -131,6 +131,9 @@
             auth.rejectNext = false;
             return jsonResponse({ status: 'error', error: { code: 'unauthorized', message: 'Sign in required' } }, 401);
         }
+        if (path.endsWith('/api/v1/settings/ap') && method === 'GET') {
+            return jsonResponse({ status: 'ok', data: { password: 'abcd-<b>-6789' } });
+        }
         if (path.endsWith('/api/v1/status') && method === 'GET') {
             return jsonResponse(statusPayload);
         }
@@ -218,6 +221,11 @@
         await window.fetchStatus();
         await new Promise((resolve) => setTimeout(resolve, 200));
         addResult(!auth.rejectNext && !overlayShown(), 'a late 401 does not hide a signed-in page');
+
+        addResult(byId('apPassword').textContent === '', 'access point password is hidden at first');
+        byId('showApPasswordBtn').click();
+        await waitFor(() => byId('apPassword').textContent === 'abcd-<b>-6789', 2000, 'access point password');
+        addResult(true, 'access point password is shown on request');
 
         const ws = MockWebSocket.instances[0];
         ws.emitJson({

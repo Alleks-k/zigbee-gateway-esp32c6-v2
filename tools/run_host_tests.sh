@@ -175,4 +175,12 @@ cc -std=c11 -Wall -Wextra -Werror \
 
 "${BUILD_DIR}/web_auth_host_test"
 
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/components/gateway_net/include" \
+    "${ROOT_DIR}/tests/host/ap_password_host_test.c" \
+    "${ROOT_DIR}/components/gateway_net/src/ap_password_format.c" \
+    -o "${BUILD_DIR}/ap_password_host_test"
+
+"${BUILD_DIR}/ap_password_host_test"
+
 echo "All host tests passed."

@@ -121,6 +121,20 @@ esp_err_t config_repository_clear_web_auth(void)
     return g_stub.clear_web_auth_ret;
 }
 
+esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    (void)out;
+    (void)out_size;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_ap_password(const char *password)
+{
+    (void)password;
+    return ESP_OK;
+}
+
 esp_err_t device_repository_clear(void)
 {
     return g_stub.clear_devices_ret;

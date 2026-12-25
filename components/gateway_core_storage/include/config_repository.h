@@ -15,3 +15,7 @@ esp_err_t config_repository_clear_wifi_credentials(void);
 esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found);
 esp_err_t config_repository_save_web_auth(const void *record, size_t len);
 esp_err_t config_repository_clear_web_auth(void);
+
+/* Survives a factory reset. A missing password is success with *found == false. */
+esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *found);
+esp_err_t config_repository_save_ap_password(const char *password);

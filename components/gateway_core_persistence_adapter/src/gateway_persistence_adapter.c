@@ -54,6 +54,16 @@ gateway_status_t gateway_persistence_config_clear_web_auth(void)
     return gateway_status_from_esp_err(config_repository_clear_web_auth());
 }
 
+gateway_status_t gateway_persistence_config_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    return gateway_status_from_esp_err(config_repository_load_ap_password(out, out_size, found));
+}
+
+gateway_status_t gateway_persistence_config_save_ap_password(const char *password)
+{
+    return gateway_status_from_esp_err(config_repository_save_ap_password(password));
+}
+
 gateway_status_t gateway_persistence_devices_load(gateway_device_record_t *devices, size_t max_devices,
                                                   int *device_count, bool *loaded)
 {

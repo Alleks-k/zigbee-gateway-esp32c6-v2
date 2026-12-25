@@ -104,6 +104,7 @@ bool http_routes_register(httpd_handle_t server, ws_manager_handle_t ws_manager,
     REGISTER_API_ROUTE_BOTH(server, "/rename", HTTP_POST, api_rename_device_handler, usecases, ok);
     REGISTER_API_ROUTE_BOTH(server, "/wifi/scan", HTTP_GET, api_wifi_scan_handler, usecases, ok);
     REGISTER_API_ROUTE_BOTH(server, "/settings/wifi", HTTP_POST, api_wifi_save_handler, usecases, ok);
+    REGISTER_API_ROUTE_BOTH(server, "/settings/ap", HTTP_GET, api_ap_settings_handler, usecases, ok);
     REGISTER_API_ROUTE_BOTH(server, "/reboot", HTTP_POST, api_reboot_handler, usecases, ok);
     REGISTER_API_ROUTE_BOTH(server, "/factory_reset", HTTP_POST, api_factory_reset_handler, usecases, ok);
     REGISTER_API_ROUTE_BOTH(server, "/jobs", HTTP_POST, api_jobs_submit_handler, usecases, ok);

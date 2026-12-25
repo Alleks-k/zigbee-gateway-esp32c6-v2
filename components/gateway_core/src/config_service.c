@@ -153,6 +153,16 @@ gateway_status_t config_service_clear_web_auth(void)
     return gateway_persistence_config_clear_web_auth();
 }
 
+gateway_status_t config_service_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    return gateway_persistence_config_load_ap_password(out, out_size, found);
+}
+
+gateway_status_t config_service_save_ap_password(const char *password)
+{
+    return gateway_persistence_config_save_ap_password(password);
+}
+
 gateway_status_t config_service_factory_reset(void)
 {
     /* Slow partition erases first: the device list may be saved again while they run. */

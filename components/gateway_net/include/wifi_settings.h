@@ -54,9 +54,7 @@
 #ifndef WIFI_AP_FALLBACK_MAX_CONNECTIONS
 #define WIFI_AP_FALLBACK_MAX_CONNECTIONS      4
 #endif
-#ifndef WIFI_AP_FALLBACK_PASSWORD
-#define WIFI_AP_FALLBACK_PASSWORD             "Zigbee-1234"
-#endif
+/* WIFI_AP_FALLBACK_PASSWORD has no default: without a local override each board creates its own. */
 #ifndef WIFI_AP_FALLBACK_AUTHMODE
 #define WIFI_AP_FALLBACK_AUTHMODE             WIFI_AUTH_WPA2_PSK
 #endif

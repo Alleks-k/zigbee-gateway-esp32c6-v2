@@ -751,3 +751,10 @@ input[type="text"], input[type="password"] {
 .password-form {
     margin-top: 20px;
 }
+
+.ap-password {
+    font-family: monospace;
+    font-size: 1.2em;
+    user-select: all;
+    overflow-wrap: anywhere;
+}

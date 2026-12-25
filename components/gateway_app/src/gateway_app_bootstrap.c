@@ -17,6 +17,7 @@
 #include "http_error.h"
 #include "nvs_flash.h"
 #include "state_store.h"
+#include "gateway_recovery_button.h"
 #include "web_server.h"
 #include "wifi_init.h"
 
@@ -114,7 +115,7 @@ static esp_err_t gateway_app_nvs_init(void)
 {
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGE(TAG, "NVS is unusable (%s): erasing it, Wi-Fi settings and device list are lost", esp_err_to_name(ret));
+        ESP_LOGE(TAG, "NVS is unusable (%s): erasing it. Wi-Fi settings, passwords and device list are lost", esp_err_to_name(ret));
         ret = nvs_flash_erase();
         if (ret == ESP_OK) {
             ret = nvs_flash_init();
@@ -136,6 +137,11 @@ void gateway_app_start(void)
     ESP_ERROR_CHECK(gateway_app_runtime_create(&s_runtime_handles));
     gateway_state_set_now_ms_provider(s_runtime_handles.gateway_state, gateway_app_now_ms_provider);
     ESP_ERROR_CHECK(gateway_app_attach_device_events(s_runtime_handles.device_service));
+
+    esp_err_t button_ret = gateway_recovery_button_start();
+    if (button_ret != ESP_OK) {
+        ESP_LOGE(TAG, "Password reset button is unavailable: %s", esp_err_to_name(button_ret));
+    }
 
     esp_err_t wifi_ret = wifi_init_sta_and_wait(&s_runtime_handles.wifi_runtime);
     if (wifi_ret != ESP_OK) {

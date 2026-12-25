@@ -3,6 +3,7 @@
 #include "gateway_persistence_adapter.h"
 #include <string.h>
 
+static char s_active_ap_password[64];
 static config_service_factory_reset_report_t s_last_factory_reset_report = {
     .wifi_err = GATEWAY_STATUS_INVALID_STATE,
     .devices_err = GATEWAY_STATUS_INVALID_STATE,
@@ -138,12 +139,62 @@ gateway_status_t config_service_load_wifi_credentials(char *ssid, size_t ssid_si
     return GATEWAY_STATUS_OK;
 }
 
+gateway_status_t config_service_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    return gateway_persistence_config_load_web_auth(out, out_size, out_len, found);
+}
+
+gateway_status_t config_service_save_web_auth(const void *record, size_t len)
+{
+    return gateway_persistence_config_save_web_auth(record, len);
+}
+
+gateway_status_t config_service_clear_web_auth(void)
+{
+    return gateway_persistence_config_clear_web_auth();
+}
+
+gateway_status_t config_service_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    return gateway_persistence_config_load_ap_password(out, out_size, found);
+}
+
+gateway_status_t config_service_save_ap_password(const char *password)
+{
+    return gateway_persistence_config_save_ap_password(password);
+}
+
+void config_service_set_active_ap_password(const char *password)
+{
+    s_active_ap_password[0] = '\0';
+    if (password && strlen(password) < sizeof(s_active_ap_password)) {
+        memcpy(s_active_ap_password, password, strlen(password) + 1);
+    }
+}
+
+gateway_status_t config_service_get_active_ap_password(char *out, size_t out_size)
+{
+    size_t len = strlen(s_active_ap_password);
+    if (!out || out_size <= len) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    if (len == 0) {
+        return GATEWAY_STATUS_NOT_FOUND;
+    }
+    memcpy(out, s_active_ap_password, len + 1);
+    return GATEWAY_STATUS_OK;
+}
+
 gateway_status_t config_service_factory_reset(void)
 {
     /* Slow partition erases first: the device list may be saved again while they run. */
     gateway_status_t zb_storage_status = gateway_persistence_partitions_erase_zigbee_storage();
     gateway_status_t zb_fct_status = gateway_persistence_partitions_erase_zigbee_factory();
     gateway_status_t wifi_status = gateway_persistence_config_clear_wifi_credentials();
+    gateway_status_t web_auth_status = gateway_persistence_config_clear_web_auth();
+    if (wifi_status == GATEWAY_STATUS_OK) {
+        wifi_status = web_auth_status;
+    }
     gateway_status_t devices_status = gateway_persistence_devices_clear();
 
     s_last_factory_reset_report.wifi_err = wifi_status;

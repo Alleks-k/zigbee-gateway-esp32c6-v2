@@ -11,6 +11,8 @@
 
 typedef struct {
     esp_err_t clear_wifi_ret;
+    esp_err_t clear_web_auth_ret;
+    int clear_web_auth_calls;
     esp_err_t clear_devices_ret;
     esp_err_t erase_zb_storage_ret;
     esp_err_t erase_zb_fct_ret;
@@ -97,6 +99,42 @@ esp_err_t config_repository_clear_wifi_credentials(void)
     return g_stub.clear_wifi_ret;
 }
 
+esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    (void)out;
+    (void)out_size;
+    *out_len = 0;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_web_auth(const void *record, size_t len)
+{
+    (void)record;
+    (void)len;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_clear_web_auth(void)
+{
+    g_stub.clear_web_auth_calls++;
+    return g_stub.clear_web_auth_ret;
+}
+
+esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    (void)out;
+    (void)out_size;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_ap_password(const char *password)
+{
+    (void)password;
+    return ESP_OK;
+}
+
 esp_err_t device_repository_clear(void)
 {
     return g_stub.clear_devices_ret;
@@ -151,6 +189,16 @@ static void test_factory_reset_error_priority(void)
     assert_last_report(GATEWAY_STATUS_OK, GATEWAY_STATUS_OK, GATEWAY_STATUS_NOT_FOUND, GATEWAY_STATUS_FAIL);
 }
 
+static void test_factory_reset_clears_web_password(void)
+{
+    reset_stub();
+    assert(config_service_factory_reset() == GATEWAY_STATUS_OK);
+    assert(g_stub.clear_web_auth_calls == 1);
+    g_stub.clear_web_auth_ret = ESP_FAIL;
+    assert(config_service_factory_reset() == GATEWAY_STATUS_FAIL);
+    assert_last_report(GATEWAY_STATUS_FAIL, GATEWAY_STATUS_OK, GATEWAY_STATUS_OK, GATEWAY_STATUS_OK);
+}
+
 static void test_factory_reset_persists_full_failure_report(void)
 {
     reset_stub();
@@ -181,6 +229,7 @@ int main(void)
     assert(config_service_get_last_factory_reset_report(NULL) == GATEWAY_STATUS_INVALID_ARG);
     test_initial_report_is_invalid_state();
     test_factory_reset_error_priority();
+    test_factory_reset_clears_web_password();
     test_factory_reset_persists_full_failure_report();
     test_factory_reset_tolerates_missing_zigbee_partitions();
     printf("Host tests passed: factory_reset_policy_host_test\n");

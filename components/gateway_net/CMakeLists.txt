@@ -3,6 +3,8 @@ idf_component_register(
         "src/wifi_init.c"
         "src/wifi_sta.c"
         "src/wifi_ap_fallback.c"
+        "src/ap_password.c"
+        "src/ap_password_format.c"
         "src/net_platform_services.c"
         "gateway_net_placeholder.c"
     INCLUDE_DIRS
@@ -19,4 +21,7 @@ idf_component_register(
         esp_system
         esp_driver_tsens
         nvs_flash
+    PRIV_REQUIRES
+        bootloader_support
+        esp_hw_support
 )

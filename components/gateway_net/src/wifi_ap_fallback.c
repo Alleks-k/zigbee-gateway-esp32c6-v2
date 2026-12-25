@@ -1,4 +1,5 @@
 #include "wifi_ap_fallback.h"
+#include "ap_password.h"
 #include "wifi_init.h"
 #include "wifi_settings.h"
 #include "esp_check.h"
@@ -40,7 +41,7 @@ esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
     };
 
     strlcpy((char *)ap_cfg.ap.ssid, fallback_ssid, sizeof(ap_cfg.ap.ssid));
-    strlcpy((char *)ap_cfg.ap.password, WIFI_AP_FALLBACK_PASSWORD, sizeof(ap_cfg.ap.password));
+    strlcpy((char *)ap_cfg.ap.password, ap_password_get(), sizeof(ap_cfg.ap.password));
     ap_cfg.ap.ssid_len = strlen(fallback_ssid);
 
     esp_err_t stop_ret = esp_wifi_stop();
@@ -75,10 +76,10 @@ esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
     esp_netif_ip_info_t ap_ip;
     if (ctx->ap_netif && esp_netif_get_ip_info(ctx->ap_netif, &ap_ip) == ESP_OK) {
         ESP_LOGW(TAG, "Fallback AP started: SSID=%s, PASS=%s, IP=" IPSTR,
-                 fallback_ssid, WIFI_AP_FALLBACK_PASSWORD, IP2STR(&ap_ip.ip));
+                 fallback_ssid, ap_password_get(), IP2STR(&ap_ip.ip));
     } else {
         ESP_LOGW(TAG, "Fallback AP started: SSID=%s, PASS=%s, IP=192.168.4.1",
-                 fallback_ssid, WIFI_AP_FALLBACK_PASSWORD);
+                 fallback_ssid, ap_password_get());
     }
 
     return ESP_OK;

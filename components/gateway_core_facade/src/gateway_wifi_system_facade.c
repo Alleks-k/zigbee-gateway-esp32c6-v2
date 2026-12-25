@@ -79,6 +79,11 @@ esp_err_t gateway_wifi_system_save_credentials(gateway_wifi_system_handle_t hand
     return wifi_service_save_credentials(handle->wifi_service, ssid, password);
 }
 
+esp_err_t gateway_wifi_system_get_ap_password(char *out, size_t out_size)
+{
+    return gateway_status_to_esp_err(config_service_get_active_ap_password(out, out_size));
+}
+
 esp_err_t gateway_wifi_system_schedule_reboot(gateway_wifi_system_handle_t handle, uint32_t delay_ms)
 {
     esp_err_t ret = require_service_handles(handle);

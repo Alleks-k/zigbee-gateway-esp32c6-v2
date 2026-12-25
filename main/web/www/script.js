@@ -33,11 +33,40 @@ let wsConnected = false;
 let lqiAutoRefreshInFlight = false;
 let lqiLastRefreshStartedAtMs = 0;
 
+/** Екранує текст перед вставкою в HTML або SVG. Назви мереж і пристроїв приходять ззовні. */
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function apiUrl(path) {
     return API_BASE + path;
 }
 
+let appStarted = false;
+let signedOut = true;
+
 document.addEventListener('DOMContentLoaded', () => {
+    bindAuthForms();
+    checkAuth();
+});
+
+/** Запускається один раз після входу; після повторного входу лише оновлює дані. */
+function startApp() {
+    signedOut = false;
+    if (appStarted) {
+        fetchStatus();
+        fetchHealth();
+        wsRetryAttempt = 0;
+        if (!wsConnected && !wsReconnectTimer) initWebSocket();
+        return;
+    }
+    appStarted = true;
+
     // Завантажуємо статус при завантаженні сторінки
     fetchStatus();
     fetchHealth();
@@ -62,13 +91,177 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // WS is primary; periodic status refresh is a safety fallback.
-    setInterval(fetchStatus, 10000);
+    setInterval(() => {
+        if (!signedOut) fetchStatus();
+    }, 10000);
     setInterval(() => {
         updateLqiMeta(currentLqiMeta);
         updateLqiAgeCells();
     }, 5000);
     setInterval(maybeAutoRefreshLqi, 2000);
-});
+}
+
+/* --- Вхід --- */
+
+async function checkAuth() {
+    try {
+        const resp = await requestJson(apiUrl('/auth/status'));
+        const state = resp.data || {};
+        if (state.authenticated) {
+            hideAuth();
+            startApp();
+        } else {
+            showAuth(state.configured ? 'login' : 'setup');
+        }
+    } catch (err) {
+        console.error('Auth status error:', err);
+        setTimeout(checkAuth, 3000);
+    }
+}
+
+function showAuth(mode) {
+    signedOut = true;
+    const overlay = document.getElementById('authOverlay');
+    if (!overlay) return;
+    const setup = mode === 'setup';
+    overlay.dataset.mode = mode;
+    updateElementText('authTitle', setup ? 'Придумайте пароль адміністратора' : 'Вхід');
+    updateElementText('authHint', setup
+        ? 'Він захищає керування шлюзом. Якщо забудете його, утримуйте кнопку BOOT на платі 10 секунд.'
+        : 'Введіть пароль адміністратора.');
+    updateElementText('authSubmit', setup ? 'Зберегти пароль' : 'Увійти');
+    updateElementText('authError', '');
+    document.getElementById('authRepeatRow').style.display = setup ? 'block' : 'none';
+    const pass = document.getElementById('authPassword');
+    pass.autocomplete = setup ? 'new-password' : 'current-password';
+    if (overlay.style.display !== 'block') {
+        pass.value = '';
+        document.getElementById('authRepeat').value = '';
+        overlay.style.display = 'block';
+        pass.focus();
+    }
+}
+
+function hideAuth() {
+    const overlay = document.getElementById('authOverlay');
+    if (overlay) overlay.style.display = 'none';
+}
+
+function newPasswordProblem(password, repeat) {
+    const bytes = new TextEncoder().encode(password).length;
+    if (bytes < 8) return 'Пароль має містити щонайменше 8 символів.';
+    if (bytes > 64) return 'Пароль задовгий: до 64 латинських або 32 українських символів.';
+    if (password !== repeat) return 'Паролі не збігаються.';
+    return '';
+}
+
+function authErrorText(err) {
+    if (err.code === 'wrong_password') return 'Неправильний пароль.';
+    if (err.code === 'too_many_attempts') {
+        const wait = /(\d+) s/.exec(err.message);
+        return `Забагато спроб. Спробуйте ще раз через ${wait ? wait[1] : 30} с.`;
+    }
+    if (err.code === 'storage_error') {
+        return 'Шлюз не може прочитати або зберегти пароль. Щоб скинути його, утримуйте кнопку BOOT на платі 10 секунд.';
+    }
+    if (err.code === 'setup_required') return 'Пароль ще не задано.';
+    if (err.code === 'already_configured') return 'Пароль уже задано. Увійдіть із ним.';
+    if (err.code === 'internal_error') return 'Помилка шлюзу. Спробуйте ще раз.';
+    return err.message || 'Помилка з\'єднання зі шлюзом';
+}
+
+function postAuth(path, body) {
+    return requestJson(apiUrl(path), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+    });
+}
+
+async function submitAuth() {
+    const setup = document.getElementById('authOverlay').dataset.mode === 'setup';
+    const passInput = document.getElementById('authPassword');
+    const repeatInput = document.getElementById('authRepeat');
+    const problem = setup ? newPasswordProblem(passInput.value, repeatInput.value) : '';
+    if (problem) {
+        updateElementText('authError', problem);
+        return;
+    }
+    setButtonBusy('authSubmit', true);
+    try {
+        await postAuth(setup ? '/auth/setup' : '/auth/login', { password: passInput.value });
+        passInput.value = '';
+        repeatInput.value = '';
+        hideAuth();
+        startApp();
+    } catch (err) {
+        if (err.code === 'already_configured' || err.code === 'setup_required') {
+            await checkAuth();
+        }
+        updateElementText('authError', authErrorText(err));
+    } finally {
+        setButtonBusy('authSubmit', false);
+    }
+}
+
+async function changePassword() {
+    const oldInput = document.getElementById('oldPassword');
+    const newInput = document.getElementById('newPassword');
+    const repeatInput = document.getElementById('newPasswordRepeat');
+    const problem = newPasswordProblem(newInput.value, repeatInput.value);
+    if (problem) {
+        showToast(problem);
+        return;
+    }
+    setButtonBusy('changePasswordBtn', true);
+    try {
+        await postAuth('/auth/password', { old_password: oldInput.value, password: newInput.value });
+        [oldInput, newInput, repeatInput].forEach((input) => { input.value = ''; });
+        showToast('Пароль змінено. На інших пристроях потрібно увійти знову.');
+    } catch (err) {
+        showToast(authErrorText(err));
+    } finally {
+        setButtonBusy('changePasswordBtn', false);
+    }
+}
+
+async function showApPassword() {
+    setButtonBusy('showApPasswordBtn', true);
+    try {
+        const resp = await requestJson(apiUrl('/settings/ap'));
+        updateElementText('apPassword', resp.data.password);
+    } catch (err) {
+        console.error('AP password error:', err);
+        showToast('Не вдалося отримати пароль точки доступу.');
+    } finally {
+        setButtonBusy('showApPasswordBtn', false);
+    }
+}
+
+async function logout() {
+    updateElementText('apPassword', '');
+    try {
+        await postAuth('/auth/logout');
+    } catch (err) {
+        console.error('Logout error:', err);
+    }
+    checkAuth();
+}
+
+function bindAuthForms() {
+    const bind = (id, event, handler) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener(event, (e) => {
+            e.preventDefault();
+            handler();
+        });
+    };
+    bind('authForm', 'submit', submitAuth);
+    bind('passwordForm', 'submit', changePassword);
+    bind('logoutBtn', 'click', logout);
+    bind('showApPasswordBtn', 'click', showApPassword);
+}
 
 async function requestJson(url, options = {}) {
     const response = await fetch(url, options);
@@ -82,7 +275,11 @@ async function requestJson(url, options = {}) {
         }
     }
     if (!response.ok) {
-        throw new Error((data.error && data.error.message) || data.message || `HTTP ${response.status}`);
+        // The cookie may have been replaced while this request waited, so ask before hiding the page.
+        if (response.status === 401 && !signedOut) checkAuth();
+        const err = new Error((data.error && data.error.message) || data.message || `HTTP ${response.status}`);
+        err.code = (data.error && data.error.code) || '';
+        throw err;
     }
     if (data && data.status && data.status !== 'ok') {
         throw new Error((data.error && data.error.message) || data.message || 'API error');
@@ -161,7 +358,15 @@ async function submitJob(jobType, extraPayload = {}, options = {}) {
     const start = Date.now();
     let lastState = 'queued';
     while ((Date.now() - start) < timeoutMs) {
-        const pollResp = await requestJson(apiUrl(`/jobs/${jobId}`));
+        let pollResp;
+        try {
+            pollResp = await requestJson(apiUrl(`/jobs/${jobId}`));
+        } catch (err) {
+            // fetch() reports a lost connection as TypeError; the gateway may be away for a moment while it scans.
+            if (!options.retryOffline || !(err instanceof TypeError)) throw err;
+            await sleep(JOB_POLL_INTERVAL_MS);
+            continue;
+        }
         const info = pollResp.data || {};
         const state = String(info.state || 'running');
         if (state !== lastState) {
@@ -194,6 +399,7 @@ function scheduleWsReconnect() {
     console.warn(`WS reconnect scheduled in ${delayMs} ms (attempt ${wsRetryAttempt})`);
     wsReconnectTimer = setTimeout(() => {
         wsReconnectTimer = null;
+        if (signedOut) return; // Після входу з'єднання відкриє startApp()
         initWebSocket();
     }, delayMs);
 }
@@ -510,16 +716,20 @@ function renderDevices(devices) {
 
         li.innerHTML = `
             <div class="dev-info">
-                <strong>${displayName}</strong>
+                <strong>${escapeHtml(displayName)}</strong>
                 <small>Addr: ${addrHex}</small>
             </div>
             <div class="dev-actions">
-                <button class="btn-on" onclick="controlDevice(${dev.short_addr}, 1, 1)">${ICONS.on} ON</button>
-                <button class="btn-off" onclick="controlDevice(${dev.short_addr}, 1, 0)">${ICONS.off} OFF</button>
-                <button class="btn-edit" onclick="openEditModal(${dev.short_addr}, '${displayName.replace(/'/g, "\\'")}')">${ICONS.edit}</button>
-                <button class="btn-del" onclick="deleteDevice(${dev.short_addr})">${ICONS.delete}</button>
+                <button class="btn-on">${ICONS.on} ON</button>
+                <button class="btn-off">${ICONS.off} OFF</button>
+                <button class="btn-edit">${ICONS.edit}</button>
+                <button class="btn-del">${ICONS.delete}</button>
             </div>
         `;
+        li.querySelector('.btn-on').addEventListener('click', () => controlDevice(dev.short_addr, 1, 1));
+        li.querySelector('.btn-off').addEventListener('click', () => controlDevice(dev.short_addr, 1, 0));
+        li.querySelector('.btn-edit').addEventListener('click', () => openEditModal(dev.short_addr, displayName));
+        li.querySelector('.btn-del').addEventListener('click', () => deleteDevice(dev.short_addr));
         list.appendChild(li);
     });
 
@@ -703,7 +913,7 @@ function renderRouterHints(rows) {
         return;
     }
 
-    root.innerHTML = hints.map((h) => `<li class="${h.cls}">${h.text}</li>`).join('');
+    root.innerHTML = hints.map((h) => `<li class="${h.cls}">${escapeHtml(h.text)}</li>`).join('');
 }
 
 function qualityStrokeColor(quality) {
@@ -774,7 +984,7 @@ function renderLqiGraph(rows) {
 
     const nodeSvg = nodes.map((n) => `
         <circle cx="${n.x}" cy="${n.y}" r="8" fill="#ffffff" stroke="${qualityStrokeColor(n.quality)}" stroke-width="2"></circle>
-        <text x="${n.x + 11}" y="${n.y + 4}" font-size="11" fill="#334155">${n.name}</text>
+        <text x="${n.x + 11}" y="${n.y + 4}" font-size="11" fill="#334155">${escapeHtml(n.name)}</text>
         <text x="${n.x + 11}" y="${n.y + 18}" font-size="10" fill="#64748b">${graphSignalLabel(n.lqi, n.rssi)}</text>
     `).join('');
 
@@ -783,7 +993,7 @@ function renderLqiGraph(rows) {
             <rect x="0" y="0" width="${width}" height="${height}" fill="transparent"></rect>
             ${edgesSvg}
             <circle cx="${cx}" cy="${cy}" r="12" fill="#0d6efd" stroke="#1e3a8a" stroke-width="2"></circle>
-            <text x="${cx + 16}" y="${cy + 4}" font-size="12" font-weight="700" fill="#1e293b">GW ${gwLabel}</text>
+            <text x="${cx + 16}" y="${cy + 4}" font-size="12" font-weight="700" fill="#1e293b">GW ${escapeHtml(gwLabel)}</text>
             ${nodeSvg}
         </svg>
     `;
@@ -895,7 +1105,7 @@ function renderLqiTable(rows, meta) {
         const qualityLabel = weakLink ? `${quality}<span class="lqi-weak-badge">weak link</span>` : quality;
 
         tr.innerHTML = `
-            <td>${(row.name || 'Пристрій')}</td>
+            <td>${escapeHtml(row.name || 'Пристрій')}</td>
             <td>${addrHex}</td>
             <td>${lqiText}</td>
             <td class="lqi-age-cell">${ageText}</td>
@@ -1039,8 +1249,8 @@ function scanWifi() {
             const lockIcon = net.auth === 0 ? ICONS.unlock : ICONS.lock;
             
             div.innerHTML = `
-                <span>${lockIcon} <strong>${net.ssid}</strong></span>
-                <span class="scan-rssi">${net.rssi} dBm</span>
+                <span>${lockIcon} <strong>${escapeHtml(net.ssid)}</strong></span>
+                <span class="scan-rssi">${escapeHtml(net.rssi)} dBm</span>
             `;
             
             // При кліку підставляємо SSID у поле вводу
@@ -1054,7 +1264,7 @@ function scanWifi() {
         });
     };
 
-    submitJob('scan', {}, { label: 'Wi-Fi scan' })
+    submitJob('scan', {}, { label: 'Wi-Fi scan', retryOffline: true })
         .then(info => {
             const result = info.result || {};
             const networks = Array.isArray(result.networks) ? result.networks : [];
@@ -1062,7 +1272,7 @@ function scanWifi() {
         })
         .catch(err => {
             console.error(err);
-            resultsDiv.innerHTML = `<div class="scan-item" style="color:red;">Помилка сканування: ${err.message || 'unknown'}</div>`;
+            resultsDiv.innerHTML = `<div class="scan-item" style="color:red;">Помилка сканування: ${escapeHtml(err.message || 'unknown')}</div>`;
         })
         .finally(() => setButtonBusy('scanWifiBtn', false));
 }

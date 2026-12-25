@@ -2,6 +2,8 @@
 #include "api_contracts.h"
 #include "api_usecases.h"
 #include "http_error.h"
+#include "cJSON.h"
+#include "gateway_core_facade.h"
 
 #include "esp_log.h"
 
@@ -205,7 +207,7 @@ esp_err_t api_factory_reset_handler(httpd_req_t *req)
     char data_json[352];
     int written = snprintf(data_json, sizeof(data_json),
         "{\"message\":\"Factory reset done. Rebooting...\","
-        "\"details\":{\"wifi\":\"%s\",\"devices\":\"%s\",\"zigbee_storage\":\"%s\",\"zigbee_fct\":\"%s\"}}}",
+        "\"details\":{\"wifi\":\"%s\",\"devices\":\"%s\",\"zigbee_storage\":\"%s\",\"zigbee_fct\":\"%s\"}}",
         esp_err_to_name(report.wifi_err),
         esp_err_to_name(report.devices_err),
         esp_err_to_name(report.zigbee_storage_err),
@@ -238,4 +240,25 @@ esp_err_t api_wifi_save_handler(httpd_req_t *req)
 
     ESP_LOGE(TAG, "Failed to save Wi-Fi credentials: %s", esp_err_to_name(err));
     return http_error_send_esp(req, err, "Failed to save Wi-Fi credentials");
+}
+
+esp_err_t api_ap_settings_handler(httpd_req_t *req)
+{
+    char password[64];
+    esp_err_t err = gateway_wifi_system_get_ap_password(password, sizeof(password));
+    if (err != ESP_OK) {
+        return http_error_send_esp(req, err, "Access point password is not available");
+    }
+
+    /* cJSON escapes a password that came from a local override. */
+    cJSON *root = cJSON_CreateObject();
+    char *json = root && cJSON_AddStringToObject(root, "password", password) ? cJSON_PrintUnformatted(root) : NULL;
+    cJSON_Delete(root);
+    if (!json) {
+        return http_error_send_esp(req, ESP_ERR_NO_MEM, "Out of memory");
+    }
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    err = http_success_send_data_json(req, json);
+    cJSON_free(json);
+    return err;
 }

@@ -89,7 +89,12 @@ static esp_err_t ws_manager_transport_send_frame_async(ws_manager_handle_t handl
     return ESP_ERR_INVALID_STATE;
 #else
     (void)handle;
-    return httpd_ws_send_frame_async(hd, fd, frame);
+    esp_err_t ret = httpd_ws_send_frame_async(hd, fd, frame);
+    if (ret == ESP_OK) {
+        /* The server counts only received data as activity, so a busy page would look idle and be closed first. */
+        (void)httpd_sess_update_lru_counter(hd, fd);
+    }
+    return ret;
 #endif
 }
 

@@ -16,6 +16,11 @@ gateway_status_t gateway_persistence_config_load_wifi_credentials(char *ssid, si
                                                                   bool *loaded);
 gateway_status_t gateway_persistence_config_save_wifi_credentials(const char *ssid, const char *password);
 gateway_status_t gateway_persistence_config_clear_wifi_credentials(void);
+gateway_status_t gateway_persistence_config_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found);
+gateway_status_t gateway_persistence_config_save_web_auth(const void *record, size_t len);
+gateway_status_t gateway_persistence_config_clear_web_auth(void);
+gateway_status_t gateway_persistence_config_load_ap_password(char *out, size_t out_size, bool *found);
+gateway_status_t gateway_persistence_config_save_ap_password(const char *password);
 
 gateway_status_t gateway_persistence_devices_load(gateway_device_record_t *devices, size_t max_devices,
                                                   int *device_count, bool *loaded);

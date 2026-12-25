@@ -49,12 +49,27 @@
         <div id="wifi-scan-results"></div>
     </div>
 
+    <div id="authOverlay" style="display:none;">
+        <form id="authForm">
+            <h2 id="authTitle"></h2><p id="authHint"></p>
+            <input type="password" id="authPassword">
+            <div id="authRepeatRow"><input type="password" id="authRepeat"></div>
+            <p id="authError"></p><button id="authSubmit" type="submit"></button>
+        </form>
+    </div>
+    <p id="apPassword"></p><button id="showApPasswordBtn" type="button"></button>
+    <form id="passwordForm">
+        <input type="password" id="oldPassword"><input type="password" id="newPassword"><input type="password" id="newPasswordRepeat">
+        <button id="changePasswordBtn" type="submit"></button><button id="logoutBtn" type="button"></button>
+    </form>
+
     <div id="job-indicator" style="display:none;">
         <span id="job-indicator-op"></span>
         <span id="job-indicator-state"></span>
         <span id="job-indicator-detail"></span>
     </div>
     <div id="backend-mode-badge"></div>
+    <div id="editModal" style="display:none;"><input id="editNameInput"><input id="editAddrInput" type="hidden"></div>
     <div id="toast"></div>
 
     <script src="e2e_contract.js"></script>

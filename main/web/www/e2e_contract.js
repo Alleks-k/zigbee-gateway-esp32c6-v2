@@ -84,6 +84,34 @@
     };
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
+    const auth = { configured: false, authenticated: false, password: '', rejectNext: false };
+    function authRoute(action, options, jsonResponse) {
+        const body = options.body ? JSON.parse(options.body) : {};
+        const fail = (status, code, message) => jsonResponse({ status: 'error', error: { code, message } }, status);
+        const signIn = () => {
+            auth.authenticated = true;
+            return jsonResponse({ status: 'ok', data: { message: 'Signed in' } });
+        };
+        switch (action) {
+        case 'status':
+            return jsonResponse({ status: 'ok', data: { configured: auth.configured, authenticated: auth.authenticated } });
+        case 'setup':
+            auth.configured = true;
+            auth.password = body.password;
+            return signIn();
+        case 'login':
+            if (body.password === 'locked-out') return fail(429, 'too_many_attempts', 'Too many attempts, retry in 42 s');
+            return body.password === auth.password ? signIn() : fail(403, 'wrong_password', 'Wrong password');
+        case 'password':
+            if (body.old_password !== auth.password) return fail(403, 'wrong_password', 'Wrong password');
+            auth.password = body.password;
+            return signIn();
+        default:
+            auth.authenticated = false;
+            return jsonResponse({ status: 'ok', data: {} });
+        }
+    }
+
     window.WebSocket = MockWebSocket;
     window.fetch = async (url, options = {}) => {
         const method = (options.method || 'GET').toUpperCase();
@@ -96,6 +124,16 @@
             });
         }
 
+        if (path.includes('/api/v1/auth/')) {
+            return authRoute(path.split('/auth/')[1], options, jsonResponse);
+        }
+        if (!auth.authenticated || auth.rejectNext) {
+            auth.rejectNext = false;
+            return jsonResponse({ status: 'error', error: { code: 'unauthorized', message: 'Sign in required' } }, 401);
+        }
+        if (path.endsWith('/api/v1/settings/ap') && method === 'GET') {
+            return jsonResponse({ status: 'ok', data: { password: 'abcd-<b>-6789' } });
+        }
         if (path.endsWith('/api/v1/status') && method === 'GET') {
             return jsonResponse(statusPayload);
         }
@@ -128,6 +166,24 @@
         resultsEl.innerHTML = '';
         addResult(true, 'Harness started');
 
+        const byId = (id) => document.getElementById(id);
+        const overlayShown = () => byId('authOverlay').style.display === 'block';
+        const submitAuthForm = (password, repeat) => {
+            byId('authPassword').value = password;
+            byId('authRepeat').value = repeat || '';
+            byId('authForm').requestSubmit();
+        };
+        await waitFor(overlayShown, 2000, 'setup screen');
+        addResult(byId('authRepeatRow').style.display === 'block' && MockWebSocket.instances.length === 0,
+            'first visit asks to set a password and loads nothing else');
+        submitAuthForm('short', 'short');
+        addResult(byId('authError').textContent.includes('щонайменше 8'), 'short password is refused');
+        submitAuthForm('first password', 'other password');
+        addResult(byId('authError').textContent.includes('не збігаються') && !auth.configured, 'mismatched passwords are refused');
+        submitAuthForm('first password', 'first password');
+        await waitFor(() => !overlayShown(), 2000, 'setup done');
+        addResult(auth.password === 'first password', 'setup signs in');
+
         await waitFor(() => MockWebSocket.instances.length > 0, 1000, 'websocket init');
         await waitFor(() => {
             const ws = document.getElementById('ws-status');
@@ -140,6 +196,36 @@
 
         await waitFor(() => document.getElementById('wifiState').textContent.includes('STA Connected'), 2000, 'health wifi');
         addResult(true, 'health contract rendered to DOM');
+
+        auth.authenticated = false; // the gateway rebooted
+        window.fetchStatus();
+        await waitFor(overlayShown, 2000, 'login screen');
+        addResult(byId('authRepeatRow').style.display === 'none', 'expired session asks to sign in');
+        submitAuthForm('wrong password');
+        await waitFor(() => byId('authError').textContent === 'Неправильний пароль.', 2000, 'wrong password text');
+        submitAuthForm('locked-out');
+        await waitFor(() => byId('authError').textContent.includes('через 42 с'), 2000, 'lock text');
+        addResult(overlayShown(), 'wrong password and lock are explained');
+        submitAuthForm('first password');
+        await waitFor(() => !overlayShown(), 2000, 'login');
+        addResult(MockWebSocket.instances.length === 1, 'signing in again does not duplicate the WebSocket');
+
+        byId('oldPassword').value = 'first password';
+        byId('newPassword').value = byId('newPasswordRepeat').value = 'second password';
+        byId('passwordForm').requestSubmit();
+        await waitFor(() => auth.password === 'second password', 2000, 'password change');
+        await waitFor(() => byId('newPassword').value === '', 2000, 'password fields cleared');
+        addResult(!overlayShown(), 'password change keeps this page signed in');
+
+        auth.rejectNext = true; // a poll that was sent with the old cookie
+        await window.fetchStatus();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        addResult(!auth.rejectNext && !overlayShown(), 'a late 401 does not hide a signed-in page');
+
+        addResult(byId('apPassword').textContent === '', 'access point password is hidden at first');
+        byId('showApPasswordBtn').click();
+        await waitFor(() => byId('apPassword').textContent === 'abcd-<b>-6789', 2000, 'access point password');
+        addResult(true, 'access point password is shown on request');
 
         const ws = MockWebSocket.instances[0];
         ws.emitJson({
@@ -205,6 +291,51 @@
         window.scanWifi();
         await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('TestNet-A'), 3000, 'wifi scan render');
         addResult(true, 'wifi scan job contract rendered');
+
+        const onlineFetch = window.fetch;
+        let lostPolls = 0;
+        window.fetch = async (url, options = {}) => {
+            if (/\/jobs\/\d+$/.test(String(url)) && lostPolls < 2) {
+                lostPolls++;
+                throw new TypeError('Failed to fetch');
+            }
+            return onlineFetch(url, options);
+        };
+        document.getElementById('wifi-scan-results').innerHTML = '';
+        window.scanWifi();
+        await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('TestNet-A'), 4000, 'scan after lost polls');
+        window.fetch = onlineFetch;
+        addResult(lostPolls === 2, 'wifi scan survives a short connection loss');
+
+        const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
+        window.fetch = ((inner) => async (url, options = {}) => {
+            const resp = await inner(url, options);
+            if (!/\/jobs\/\d+$/.test(String(url))) return resp;
+            return new Response(JSON.stringify({
+                status: 'ok',
+                data: { state: 'succeeded', done: true, result: { networks: [{ ssid: evil, rssi: -40, auth: 3 }] } },
+            }), { status: 200 });
+        })(window.fetch);
+        window.scanWifi();
+        await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('onerror'), 3000, 'evil ssid render');
+        await sleep(100);
+        // Render last and check synchronously: background refreshes redraw these blocks.
+        window.renderDevices([{ short_addr: 0x3003, name: evil }]);
+        window.renderLqiTable(
+            [{ short_addr: 0x3003, name: evil, lqi: 40, rssi: -95, quality: 'bad', direct: true, source: 'neighbor_table', updated_ms: 1 }],
+            { source: 'neighbor_table', updated_ms: 1 }
+        );
+        const strong = document.querySelector('#deviceList strong');
+        const injected = document.querySelectorAll('img, #xss').length;
+        addResult(injected === 0 && !window.__xss, 'device and network names are not interpreted as HTML');
+        addResult(strong.textContent === evil, 'special characters in a name are shown as is');
+        ['#lqiTableBody', '#lqiGraph', '#lqiHints'].forEach((sel) => {
+            addResult(document.querySelector(sel).textContent.includes('onerror'), `${sel} shows the name as text`);
+        });
+        document.querySelector('#deviceList .btn-edit').click();
+        addResult(document.getElementById('editNameInput').value === evil && !window.__xss, 'edit dialog receives the exact name');
+        await sleep(200);
+        addResult(!window.__xss, 'no injected script has run');
 
         await sleep(50);
         addResult(true, 'All browser e2e contracts passed');

@@ -28,6 +28,7 @@ typedef struct {
     char load_password[GATEWAY_WIFI_PASSWORD_MAX_LEN + 1];
 
     esp_err_t clear_wifi_ret;
+    esp_err_t clear_web_auth_ret;
     esp_err_t clear_devices_ret;
     esp_err_t erase_zb_storage_ret;
     esp_err_t erase_zb_fct_ret;
@@ -142,6 +143,41 @@ esp_err_t config_repository_clear_wifi_credentials(void)
     return g_stub.clear_wifi_ret;
 }
 
+esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    (void)out;
+    (void)out_size;
+    *out_len = 0;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_web_auth(const void *record, size_t len)
+{
+    (void)record;
+    (void)len;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_clear_web_auth(void)
+{
+    return g_stub.clear_web_auth_ret;
+}
+
+esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    (void)out;
+    (void)out_size;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_ap_password(const char *password)
+{
+    (void)password;
+    return ESP_OK;
+}
+
 esp_err_t device_repository_clear(void)
 {
     return g_stub.clear_devices_ret;
@@ -245,8 +281,19 @@ static void test_schema_and_factory_report(void)
     assert(out.zigbee_storage_err == GATEWAY_STATUS_NOT_FOUND);
 }
 
+static void test_active_ap_password(void)
+{
+    char out[64];
+    assert(config_service_get_active_ap_password(out, sizeof(out)) == GATEWAY_STATUS_NOT_FOUND);
+    config_service_set_active_ap_password("abcd-efgh-6789");
+    assert(config_service_get_active_ap_password(out, 14) == GATEWAY_STATUS_INVALID_ARG);
+    assert(config_service_get_active_ap_password(out, 15) == GATEWAY_STATUS_OK);
+    assert(strcmp(out, "abcd-efgh-6789") == 0);
+}
+
 int main(void)
 {
+    test_active_ap_password();
     printf("Running host tests: core_config_service_host_test\n");
     test_validate_wifi_credentials_rules();
     test_save_wifi_credentials_delegates_only_when_valid();

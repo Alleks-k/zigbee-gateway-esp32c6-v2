@@ -5,7 +5,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
+#include <string.h>
+
 static const char *NVS_NAMESPACE = "storage";
+static const char *KEY_WEB_AUTH = "web_auth";
+static const char *KEY_AP_PASSWORD = "ap_pass";
 static SemaphoreHandle_t s_config_mutex = NULL;
 
 static esp_err_t config_lock(void)
@@ -119,6 +123,107 @@ esp_err_t config_repository_clear_wifi_credentials(void)
     }
 
     err = erase_wifi_keys_locked();
+    config_unlock();
+    return err;
+}
+
+static esp_err_t load_blob(const char *key, void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    if (!out || out_size == 0 || !out_len || !found) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_len = 0;
+    *found = false;
+
+    esp_err_t err = config_lock();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    storage_kv_handle_t handle = NULL;
+    err = storage_kv_open_readonly(NVS_NAMESPACE, &handle);
+    if (err == ESP_OK) {
+        err = storage_kv_get_blob(handle, key, out, out_size, out_len, found);
+        storage_kv_close(handle);
+    } else if (err == ESP_ERR_NOT_FOUND) {
+        err = ESP_OK;
+    }
+
+    config_unlock();
+    return err;
+}
+
+static esp_err_t save_blob(const char *key, const void *record, size_t len)
+{
+    if (!record || len == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t err = config_lock();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    storage_kv_handle_t handle = NULL;
+    err = storage_kv_open_readwrite(NVS_NAMESPACE, &handle);
+    if (err == ESP_OK) {
+        err = storage_kv_set_blob(handle, key, record, len);
+        if (err == ESP_OK) {
+            err = storage_kv_commit(handle);
+        }
+        storage_kv_close(handle);
+    }
+
+    config_unlock();
+    return err;
+}
+
+esp_err_t config_repository_load_web_auth(void *out, size_t out_size, size_t *out_len, bool *found)
+{
+    return load_blob(KEY_WEB_AUTH, out, out_size, out_len, found);
+}
+
+esp_err_t config_repository_save_web_auth(const void *record, size_t len)
+{
+    return save_blob(KEY_WEB_AUTH, record, len);
+}
+
+esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *found)
+{
+    size_t len = 0;
+    esp_err_t err = load_blob(KEY_AP_PASSWORD, out, out_size, &len, found);
+    if (err == ESP_OK && *found && (len < 8 + 1 || out[len - 1] != '\0')) {
+        /* WPA2 needs at least 8 characters. A malformed record never becomes readable, so let the caller replace it. */
+        *found = false;
+    }
+    return err;
+}
+
+esp_err_t config_repository_save_ap_password(const char *password)
+{
+    if (!password) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return save_blob(KEY_AP_PASSWORD, password, strlen(password) + 1);
+}
+
+esp_err_t config_repository_clear_web_auth(void)
+{
+    esp_err_t err = config_lock();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    storage_kv_handle_t handle = NULL;
+    err = storage_kv_open_readwrite(NVS_NAMESPACE, &handle);
+    if (err == ESP_OK) {
+        err = storage_kv_erase_key(handle, KEY_WEB_AUTH, NULL);
+        if (err == ESP_OK) {
+            err = storage_kv_commit(handle);
+        }
+        storage_kv_close(handle);
+    }
+
     config_unlock();
     return err;
 }

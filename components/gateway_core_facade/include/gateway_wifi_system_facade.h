@@ -51,6 +51,8 @@ esp_err_t gateway_wifi_system_create(const gateway_wifi_system_init_params_t *pa
 void gateway_wifi_system_destroy(gateway_wifi_system_handle_t handle);
 
 esp_err_t gateway_wifi_system_save_credentials(gateway_wifi_system_handle_t handle, const char *ssid, const char *password);
+/* Password of the gateway's own fallback access point. */
+esp_err_t gateway_wifi_system_get_ap_password(char *out, size_t out_size);
 esp_err_t gateway_wifi_system_schedule_reboot(gateway_wifi_system_handle_t handle, uint32_t delay_ms);
 esp_err_t gateway_wifi_system_factory_reset_and_reboot(gateway_wifi_system_handle_t handle, uint32_t reboot_delay_ms);
 

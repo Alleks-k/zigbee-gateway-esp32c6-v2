@@ -51,3 +51,6 @@ components/gateway_net/include/wifi_credentials_local.h
 # Ignore accidental local/temp net config copies
 components/gateway_net/include/*.h1
 components/gateway_net/include/* copy*.h
+
+# Session cookie from the curl commands in SMOKE_TEST.md
+zgw.cookie

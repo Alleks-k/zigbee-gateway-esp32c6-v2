@@ -82,12 +82,15 @@
 ## 9. Minimal Curl Set
 
 ```bash
-curl -sS http://zigbee-gw2.local/api/v1/status
-curl -sS http://zigbee-gw2.local/api/v1/health
-curl -sS http://zigbee-gw2.local/api/v1/lqi
-curl -sS -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"scan"}'
-curl -sS -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"lqi_refresh"}'
-curl -sS http://zigbee-gw2.local/api/v1/jobs/<job_id>
+# Спершу увійдіть: без сесії API відповідає 401. Пароль вводиться без показу на екрані.
+read -rs ZGW_PASSWORD
+curl -sS -c zgw.cookie http://zigbee-gw2.local/api/v1/auth/login -H "Content-Type: application/json" -d "{\"password\":\"$ZGW_PASSWORD\"}"
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/status
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/health
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/lqi
+curl -sS -b zgw.cookie -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"scan"}'
+curl -sS -b zgw.cookie -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-Type: application/json" -d '{"type":"lqi_refresh"}'
+curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/jobs/<job_id>
 ```
 
 ## 10. Sign-off

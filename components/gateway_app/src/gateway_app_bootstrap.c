@@ -115,7 +115,7 @@ static esp_err_t gateway_app_nvs_init(void)
 {
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGE(TAG, "NVS is unusable (%s): erasing it, Wi-Fi settings and device list are lost", esp_err_to_name(ret));
+        ESP_LOGE(TAG, "NVS is unusable (%s): erasing it. Wi-Fi settings, passwords and device list are lost", esp_err_to_name(ret));
         ret = nvs_flash_erase();
         if (ret == ESP_OK) {
             ret = nvs_flash_init();

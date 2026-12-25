@@ -281,8 +281,19 @@ static void test_schema_and_factory_report(void)
     assert(out.zigbee_storage_err == GATEWAY_STATUS_NOT_FOUND);
 }
 
+static void test_active_ap_password(void)
+{
+    char out[64];
+    assert(config_service_get_active_ap_password(out, sizeof(out)) == GATEWAY_STATUS_NOT_FOUND);
+    config_service_set_active_ap_password("abcd-efgh-6789");
+    assert(config_service_get_active_ap_password(out, 14) == GATEWAY_STATUS_INVALID_ARG);
+    assert(config_service_get_active_ap_password(out, 15) == GATEWAY_STATUS_OK);
+    assert(strcmp(out, "abcd-efgh-6789") == 0);
+}
+
 int main(void)
 {
+    test_active_ap_password();
     printf("Running host tests: core_config_service_host_test\n");
     test_validate_wifi_credentials_rules();
     test_save_wifi_credentials_delegates_only_when_valid();

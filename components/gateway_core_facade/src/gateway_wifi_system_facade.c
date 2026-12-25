@@ -81,12 +81,7 @@ esp_err_t gateway_wifi_system_save_credentials(gateway_wifi_system_handle_t hand
 
 esp_err_t gateway_wifi_system_get_ap_password(char *out, size_t out_size)
 {
-    bool found = false;
-    esp_err_t err = gateway_status_to_esp_err(config_service_load_ap_password(out, out_size, &found));
-    if (err != ESP_OK) {
-        return err;
-    }
-    return found ? ESP_OK : ESP_ERR_NOT_FOUND;
+    return gateway_status_to_esp_err(config_service_get_active_ap_password(out, out_size));
 }
 
 esp_err_t gateway_wifi_system_schedule_reboot(gateway_wifi_system_handle_t handle, uint32_t delay_ms)

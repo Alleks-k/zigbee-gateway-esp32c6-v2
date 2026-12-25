@@ -4,6 +4,7 @@
 #include "config_service.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_wifi_types.h"
 #include "wifi_settings.h"
 
 #include <stdbool.h>
@@ -12,23 +13,26 @@
 static const char *TAG = "ap_password";
 static char s_password[AP_PASSWORD_MAX_LEN + 1];
 
-void ap_password_prepare(void)
-{
-    char stored[AP_PASSWORD_MAX_LEN + 1] = {0};
-    bool found = false;
-    gateway_status_t status = config_service_load_ap_password(stored, sizeof(stored), &found);
-
 #ifdef WIFI_AP_FALLBACK_PASSWORD
-    /* Stored too, so that the web page shows the password that is really in use. */
+_Static_assert(WIFI_AP_FALLBACK_AUTHMODE == WIFI_AUTH_OPEN ||
+                   (sizeof(WIFI_AP_FALLBACK_PASSWORD) - 1 >= 8 &&
+                    sizeof(WIFI_AP_FALLBACK_PASSWORD) - 1 <= AP_PASSWORD_MAX_LEN),
+               "WIFI_AP_FALLBACK_PASSWORD must be 8 to 63 characters long");
+
+/* Not stored, so removing the override brings back the board's own password. */
+static void resolve_password(void)
+{
     strlcpy(s_password, WIFI_AP_FALLBACK_PASSWORD, sizeof(s_password));
-    if (status == GATEWAY_STATUS_OK && found && strcmp(stored, s_password) == 0) {
-        return;
-    }
+}
 #else
+static void resolve_password(void)
+{
+    bool found = false;
+    gateway_status_t status = config_service_load_ap_password(s_password, sizeof(s_password), &found);
     if (status == GATEWAY_STATUS_OK && found) {
-        strlcpy(s_password, stored, sizeof(s_password));
         return;
     }
+
     uint8_t random[AP_PASSWORD_RANDOM_LEN];
     bootloader_random_enable();
     esp_fill_random(random, sizeof(random));
@@ -40,12 +44,17 @@ void ap_password_prepare(void)
         ESP_LOGE(TAG, "Stored password is unreadable (%d), the new one lasts until reboot", (int)status);
         return;
     }
-#endif
-
     status = config_service_save_ap_password(s_password);
     if (status != GATEWAY_STATUS_OK) {
         ESP_LOGE(TAG, "Failed to store the password (%d)", (int)status);
     }
+}
+#endif
+
+void ap_password_prepare(void)
+{
+    resolve_password();
+    config_service_set_active_ap_password(s_password);
 }
 
 const char *ap_password_get(void)

@@ -3,6 +3,7 @@
 #include "gateway_persistence_adapter.h"
 #include <string.h>
 
+static char s_active_ap_password[64];
 static config_service_factory_reset_report_t s_last_factory_reset_report = {
     .wifi_err = GATEWAY_STATUS_INVALID_STATE,
     .devices_err = GATEWAY_STATUS_INVALID_STATE,
@@ -161,6 +162,27 @@ gateway_status_t config_service_load_ap_password(char *out, size_t out_size, boo
 gateway_status_t config_service_save_ap_password(const char *password)
 {
     return gateway_persistence_config_save_ap_password(password);
+}
+
+void config_service_set_active_ap_password(const char *password)
+{
+    s_active_ap_password[0] = '\0';
+    if (password && strlen(password) < sizeof(s_active_ap_password)) {
+        memcpy(s_active_ap_password, password, strlen(password) + 1);
+    }
+}
+
+gateway_status_t config_service_get_active_ap_password(char *out, size_t out_size)
+{
+    size_t len = strlen(s_active_ap_password);
+    if (!out || out_size <= len) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    if (len == 0) {
+        return GATEWAY_STATUS_NOT_FOUND;
+    }
+    memcpy(out, s_active_ap_password, len + 1);
+    return GATEWAY_STATUS_OK;
 }
 
 gateway_status_t config_service_factory_reset(void)

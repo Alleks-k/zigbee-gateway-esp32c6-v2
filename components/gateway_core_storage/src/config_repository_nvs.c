@@ -193,7 +193,8 @@ esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *f
     size_t len = 0;
     esp_err_t err = load_blob(KEY_AP_PASSWORD, out, out_size, &len, found);
     if (err == ESP_OK && *found && (len < 2 || out[len - 1] != '\0')) {
-        return ESP_ERR_INVALID_SIZE;
+        /* A malformed record never becomes readable, so let the caller replace it. */
+        *found = false;
     }
     return err;
 }

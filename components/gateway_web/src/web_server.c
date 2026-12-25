@@ -50,6 +50,8 @@ void start_web_server(ws_manager_handle_t ws_manager, api_usecases_handle_t usec
     httpd_config.stack_size = 8192;
     // Static + WS + API(v1 + legacy aliases) + wildcard routes require higher capacity.
     httpd_config.max_uri_handlers = 48;
+    // Without this, 7 idle connections (a few open pages) block every new one, sign-in included.
+    httpd_config.lru_purge_enable = true;
     // Enable wildcard matching for dynamic routes like /api/v1/jobs/*.
     httpd_config.uri_match_fn = httpd_uri_match_wildcard;
     httpd_config.global_user_ctx = ws_manager;

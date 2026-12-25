@@ -20,9 +20,10 @@ fi
 
 cd "${SCRIPT_DIR}"
 export IDF_PATH="${IDF_ROOT}"
+trap 'echo "ERROR: failed to load ESP-IDF from ${IDF_ROOT}." >&2' EXIT
+# Not inside an "if": that would switch off "set -e" in export.sh, which returns 0 even when activation fails.
+# Its messages go to stderr, so the output of idf.py stays clean.
 # shellcheck disable=SC1091
-if ! source "${IDF_ROOT}/export.sh" >/dev/null; then
-  echo "ERROR: failed to load ESP-IDF from ${IDF_ROOT}." >&2
-  exit 1
-fi
+source "${IDF_ROOT}/export.sh" >&2
+trap - EXIT
 exec idf.py "$@"

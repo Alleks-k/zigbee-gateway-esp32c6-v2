@@ -8,6 +8,8 @@
 #include "esp_netif.h"
 #include "esp_spiffs.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "gateway_app_runtime.h"
 #include "gateway_events.h"
 #include "gateway_status_esp.h"
@@ -94,6 +96,19 @@ static esp_err_t gateway_app_attach_device_events(device_service_handle_t device
         &s_device_announce_handler);
 }
 
+/* Blocks the main task. Without saved credentials this never returns: saving them reboots the device. */
+static void gateway_app_wait_for_fallback_ap_stop(gateway_state_handle_t gateway_state)
+{
+    for (;;) {
+        gateway_wifi_state_t wifi_state = {0};
+        if (gateway_state_get_wifi(gateway_state, &wifi_state) == GATEWAY_STATUS_OK &&
+            !wifi_state.fallback_ap_active) {
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
 void gateway_app_start(void)
 {
     ESP_ERROR_CHECK(nvs_flash_init());
@@ -131,8 +146,9 @@ void gateway_app_start(void)
         ESP_LOGW(TAG, "Failed to read Wi-Fi state: %s", esp_err_to_name(state_ret));
     }
     if (state_ret == ESP_OK && wifi_state.fallback_ap_active) {
-        ESP_LOGW(TAG, "Fallback AP mode active: Zigbee stack startup is postponed to keep web setup stable");
-        return;
+        ESP_LOGW(TAG, "Fallback AP mode active: Zigbee stack startup is postponed until STA connects");
+        gateway_app_wait_for_fallback_ap_stop(s_runtime_handles.gateway_state);
+        ESP_LOGI(TAG, "Fallback AP stopped: starting the postponed Zigbee stack");
     }
 
     ESP_ERROR_CHECK(gateway_zigbee_runtime_start(s_runtime_handles.zigbee_runtime));

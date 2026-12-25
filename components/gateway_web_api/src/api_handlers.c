@@ -104,8 +104,9 @@ esp_err_t api_delete_device_handler(httpd_req_t *req)
         return http_error_send_esp(req, ESP_ERR_INVALID_ARG, "Invalid JSON");
     }
 
-    if (api_usecase_delete_device(usecases, in.short_addr) != ESP_OK) {
-        return http_error_send_esp(req, ESP_FAIL, "Delete failed");
+    esp_err_t err = api_usecase_delete_device(usecases, in.short_addr);
+    if (err != ESP_OK) {
+        return http_error_send_esp(req, err, "Delete failed");
     }
     return http_success_send(req, "Device deleted");
 }

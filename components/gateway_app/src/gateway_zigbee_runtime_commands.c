@@ -2,14 +2,37 @@
 
 #include "esp_log.h"
 #include "esp_zigbee_gateway.h"
+#include "freertos/FreeRTOS.h"
 #include "gateway_status_esp.h"
 #include "gateway_zigbee_runtime_internal.h"
 
 static const char *TAG = "ZIGBEE_RUNTIME";
 
+/* The SDK lock exists only once the stack has been initialized, so check the started flag first. */
+esp_err_t gateway_zigbee_runtime_lock(gateway_zigbee_runtime_handle_t handle)
+{
+    if (!handle || !handle->gateway_state) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    gateway_network_state_t state = {0};
+    esp_err_t ret = gateway_status_to_esp_err(gateway_state_get_network(handle->gateway_state, &state));
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    if (!state.zigbee_started) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return esp_zb_lock_acquire(pdMS_TO_TICKS(2000)) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
 static esp_err_t zigbee_runtime_send_on_off(uint16_t short_addr, uint8_t endpoint, uint8_t on_off)
 {
+    esp_err_t ret = gateway_zigbee_runtime_lock(gateway_zigbee_runtime_get_active());
+    if (ret != ESP_OK) {
+        return ret;
+    }
     send_on_off_command(short_addr, endpoint, on_off);
+    esp_zb_lock_release();
     return ESP_OK;
 }
 
@@ -19,6 +42,12 @@ static esp_err_t zigbee_runtime_delete_device(uint16_t short_addr)
     if (!runtime || !runtime->device_service) {
         return ESP_ERR_INVALID_STATE;
     }
+    /* Refuse up front if the leave request could not be sent. Not held across the NVS write. */
+    esp_err_t ret = gateway_zigbee_runtime_lock(runtime);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    esp_zb_lock_release();
     return gateway_status_to_esp_err(device_service_delete(runtime->device_service, short_addr));
 }
 

@@ -12,8 +12,10 @@
 #include "wifi_credentials_local.h"
 #endif
 
+#define WIFI_SSID_PLACEHOLDER "YOUR_SSID_HERE"
+
 #ifndef MY_WIFI_SSID
-#define MY_WIFI_SSID "YOUR_SSID_HERE"
+#define MY_WIFI_SSID WIFI_SSID_PLACEHOLDER
 #endif
 
 #ifndef MY_WIFI_PASSWORD

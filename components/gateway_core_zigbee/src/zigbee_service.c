@@ -1,5 +1,6 @@
 #include "zigbee_service.h"
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,6 +12,10 @@
 #include "freertos/semphr.h"
 #include "nwk/esp_zigbee_nwk.h"
 #include "zdo/esp_zigbee_zdo_command.h"
+
+#define ZB_LOCK_TIMEOUT_MS 2000
+/* Longer than the 5 s timeout of the SDK itself, so its timeout callback normally arrives first. */
+#define ZB_LQI_RSP_TIMEOUT_MS 5500
 
 struct zigbee_service {
     device_service_handle_t device_service;
@@ -48,6 +53,26 @@ static const zigbee_service_runtime_ops_t s_default_runtime_ops = {
 static bool service_ready(zigbee_service_handle_t handle)
 {
     return handle && handle->device_service && handle->gateway_state;
+}
+
+/*
+ * The SDK requires its lock around every call made outside Zigbee callbacks. The lock exists only once
+ * the stack has been initialized, so the started flag must be checked first.
+ */
+static esp_err_t zigbee_stack_lock(zigbee_service_handle_t handle)
+{
+    if (!service_ready(handle)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    gateway_network_state_t state = {0};
+    esp_err_t ret = gateway_status_to_esp_err(gateway_state_get_network(handle->gateway_state, &state));
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    if (!state.zigbee_started) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return esp_zb_lock_acquire(pdMS_TO_TICKS(ZB_LOCK_TIMEOUT_MS)) ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 esp_err_t zigbee_service_create(const zigbee_service_init_params_t *params, zigbee_service_handle_t *out_handle)
@@ -139,8 +164,13 @@ esp_err_t zigbee_service_permit_join(zigbee_service_handle_t handle, uint16_t se
     if (!handle) {
         return ESP_ERR_INVALID_ARG;
     }
-    esp_zb_bdb_open_network(seconds);
-    return ESP_OK;
+    esp_err_t ret = zigbee_stack_lock(handle);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    ret = esp_zb_bdb_open_network(seconds);
+    esp_zb_lock_release();
+    return ret;
 }
 
 esp_err_t zigbee_service_send_on_off(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t endpoint, uint8_t on_off)
@@ -159,7 +189,8 @@ int zigbee_service_get_devices_snapshot(zigbee_service_handle_t handle, zb_devic
     return device_service_get_snapshot(handle->device_service, out, max_items);
 }
 
-int zigbee_service_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out, size_t max_items)
+/* Caller must hold the Zigbee lock or run inside a Zigbee callback. */
+static int read_neighbor_table(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out, size_t max_items)
 {
     if (!out || max_items == 0) {
         return 0;
@@ -197,15 +228,38 @@ int zigbee_service_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zig
     return count;
 }
 
+int zigbee_service_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out, size_t max_items)
+{
+    if (!out || max_items == 0 || zigbee_stack_lock(handle) != ESP_OK) {
+        return 0;
+    }
+    int count = read_neighbor_table(handle, out, max_items);
+    esp_zb_lock_release();
+    return count;
+}
+
+/*
+ * Shared by the waiting task and the SDK callback, which may fire after the task has timed out.
+ * Each side holds a reference; the last one to release frees the context.
+ */
 typedef struct {
+    atomic_int refs;
     SemaphoreHandle_t done_sem;
-    zigbee_neighbor_lqi_t *out;
     size_t max_items;
     size_t count;
     uint8_t next_start_index;
     uint8_t total_entries;
     esp_err_t err;
+    zigbee_neighbor_lqi_t items[];
 } lqi_req_ctx_t;
+
+static void lqi_req_ctx_release(lqi_req_ctx_t *ctx)
+{
+    if (atomic_fetch_sub(&ctx->refs, 1) == 1) {
+        vSemaphoreDelete(ctx->done_sem);
+        free(ctx);
+    }
+}
 
 static void mgmt_lqi_rsp_cb(const esp_zb_zdo_mgmt_lqi_rsp_t *rsp, void *user_ctx)
 {
@@ -216,30 +270,28 @@ static void mgmt_lqi_rsp_cb(const esp_zb_zdo_mgmt_lqi_rsp_t *rsp, void *user_ctx
 
     if (!rsp || rsp->status != 0) {
         ctx->err = ESP_FAIL;
-        if (ctx->done_sem) {
-            xSemaphoreGive(ctx->done_sem);
-        }
+        xSemaphoreGive(ctx->done_sem);
+        lqi_req_ctx_release(ctx);
         return;
     }
 
     ctx->total_entries = rsp->neighbor_table_entries;
     for (uint8_t i = 0; i < rsp->neighbor_table_list_count && ctx->count < ctx->max_items; i++) {
         const esp_zb_zdo_neighbor_table_list_record_t *rec = &rsp->neighbor_table_list[i];
-        ctx->out[ctx->count].short_addr = rec->network_addr;
-        ctx->out[ctx->count].lqi = (int)rec->lqi;
-        ctx->out[ctx->count].rssi = 127;
-        ctx->out[ctx->count].relationship = rec->relationship;
-        ctx->out[ctx->count].depth = rec->depth;
-        ctx->out[ctx->count].updated_ms = (uint64_t)(esp_timer_get_time() / 1000);
-        ctx->out[ctx->count].source = ZIGBEE_LQI_SOURCE_MGMT_LQI;
+        ctx->items[ctx->count].short_addr = rec->network_addr;
+        ctx->items[ctx->count].lqi = (int)rec->lqi;
+        ctx->items[ctx->count].rssi = 127;
+        ctx->items[ctx->count].relationship = rec->relationship;
+        ctx->items[ctx->count].depth = rec->depth;
+        ctx->items[ctx->count].updated_ms = (uint64_t)(esp_timer_get_time() / 1000);
+        ctx->items[ctx->count].source = ZIGBEE_LQI_SOURCE_MGMT_LQI;
         ctx->count++;
     }
 
     ctx->next_start_index = (uint8_t)(rsp->start_index + rsp->neighbor_table_list_count);
     ctx->err = ESP_OK;
-    if (ctx->done_sem) {
-        xSemaphoreGive(ctx->done_sem);
-    }
+    xSemaphoreGive(ctx->done_sem);
+    lqi_req_ctx_release(ctx);
 }
 
 esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out,
@@ -261,51 +313,53 @@ esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t h
 
     memset(out, 0, sizeof(zigbee_neighbor_lqi_t) * max_items);
 
-    lqi_req_ctx_t ctx = {
-        .done_sem = xSemaphoreCreateBinary(),
-        .out = out,
-        .max_items = max_items,
-        .count = 0,
-        .next_start_index = 0,
-        .total_entries = 0,
-        .err = ESP_FAIL,
-    };
-    if (!ctx.done_sem) {
+    lqi_req_ctx_t *ctx = calloc(1, sizeof(*ctx) + sizeof(ctx->items[0]) * max_items);
+    if (!ctx) {
         return ESP_ERR_NO_MEM;
     }
+    ctx->done_sem = xSemaphoreCreateBinary();
+    if (!ctx->done_sem) {
+        free(ctx);
+        return ESP_ERR_NO_MEM;
+    }
+    atomic_init(&ctx->refs, 1);
+    ctx->max_items = max_items;
+    ctx->err = ESP_FAIL;
 
     esp_err_t ret = ESP_OK;
     uint8_t pages = 0;
     do {
         esp_zb_zdo_mgmt_lqi_req_param_t req = {
-            .start_index = ctx.next_start_index,
+            .start_index = ctx->next_start_index,
             .dst_addr = (uint16_t)state.short_addr,
         };
 
-        if (!esp_zb_lock_acquire(pdMS_TO_TICKS(2000))) {
-            ret = ESP_ERR_TIMEOUT;
+        ret = zigbee_stack_lock(handle);
+        if (ret != ESP_OK) {
             break;
         }
-        esp_zb_zdo_mgmt_lqi_req(&req, mgmt_lqi_rsp_cb, &ctx);
+        atomic_fetch_add(&ctx->refs, 1);
+        esp_zb_zdo_mgmt_lqi_req(&req, mgmt_lqi_rsp_cb, ctx);
         esp_zb_lock_release();
 
-        if (xSemaphoreTake(ctx.done_sem, pdMS_TO_TICKS(3500)) != pdTRUE) {
+        if (xSemaphoreTake(ctx->done_sem, pdMS_TO_TICKS(ZB_LQI_RSP_TIMEOUT_MS)) != pdTRUE) {
             ret = ESP_ERR_TIMEOUT;
             break;
         }
-        if (ctx.err != ESP_OK) {
-            ret = ctx.err;
+        if (ctx->err != ESP_OK) {
+            ret = ctx->err;
             break;
         }
         pages++;
-    } while (ctx.next_start_index < ctx.total_entries && ctx.count < max_items && pages < 8);
+    } while (ctx->next_start_index < ctx->total_entries && ctx->count < max_items && pages < 8);
 
     if (ret == ESP_OK) {
-        *out_count = (int)ctx.count;
+        memcpy(out, ctx->items, sizeof(out[0]) * ctx->count);
+        *out_count = (int)ctx->count;
         update_gateway_lqi_from_snapshot(handle, out, *out_count, ZIGBEE_LQI_SOURCE_MGMT_LQI);
     }
 
-    vSemaphoreDelete(ctx.done_sem);
+    lqi_req_ctx_release(ctx);
     return ret;
 }
 
@@ -359,7 +413,8 @@ esp_err_t zigbee_service_get_cached_lqi_snapshot(zigbee_service_handle_t handle,
 esp_err_t zigbee_service_refresh_neighbor_lqi_from_table(zigbee_service_handle_t handle)
 {
     zigbee_neighbor_lqi_t neighbors[MAX_DEVICES] = {0};
-    (void)zigbee_service_get_neighbor_lqi_snapshot(handle, neighbors, MAX_DEVICES);
+    /* Called from Zigbee callbacks only, where the lock is already held. */
+    (void)read_neighbor_table(handle, neighbors, MAX_DEVICES);
     return ESP_OK;
 }
 

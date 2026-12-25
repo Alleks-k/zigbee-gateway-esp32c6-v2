@@ -35,6 +35,74 @@ static const char *wifi_reason_to_str(uint8_t reason)
     }
 }
 
+static void schedule_reconnect(wifi_runtime_ctx_t *ctx)
+{
+    if (!ctx->reconnect_timer || !ctx->has_credentials) {
+        return;
+    }
+
+    uint32_t delay_ms = WIFI_AP_FALLBACK_STA_RETRY_MS;
+    if (!ctx->fallback_ap_active) {
+        delay_ms = WIFI_STA_RECONNECT_MIN_MS;
+        for (uint32_t i = 0; i < ctx->reconnect_attempt && delay_ms < WIFI_STA_RECONNECT_MAX_MS; i++) {
+            delay_ms *= 2;
+        }
+        if (delay_ms > WIFI_STA_RECONNECT_MAX_MS) {
+            delay_ms = WIFI_STA_RECONNECT_MAX_MS;
+        }
+    }
+
+    (void)esp_timer_stop(ctx->reconnect_timer);
+    esp_err_t ret = esp_timer_start_once(ctx->reconnect_timer, (uint64_t)delay_ms * 1000);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to schedule Wi-Fi reconnect: %s", esp_err_to_name(ret));
+    }
+}
+
+static void leave_fallback_ap(wifi_runtime_ctx_t *ctx);
+
+static void reconnect_timer_cb(void *arg)
+{
+    wifi_runtime_ctx_t *ctx = (wifi_runtime_ctx_t *)arg;
+    if (ctx->sta_connected) {
+        if (ctx->fallback_ap_active) {
+            leave_fallback_ap(ctx);
+        }
+        return;
+    }
+    if (ctx->fallback_ap_active && ctx->ap_client_count > 0 &&
+        ctx->reconnect_skips < WIFI_AP_FALLBACK_STA_RETRY_MAX_SKIPS) {
+        ctx->reconnect_skips++;
+        schedule_reconnect(ctx);
+        return;
+    }
+
+    ctx->reconnect_skips = 0;
+    ctx->reconnect_attempt++;
+    ESP_LOGI(TAG, "Reconnecting to SSID:%s (attempt %u)", ctx->active_ssid, (unsigned)ctx->reconnect_attempt);
+    esp_err_t ret = esp_wifi_connect();
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(ret));
+        schedule_reconnect(ctx);
+    }
+    /* On success the outcome arrives as GOT_IP or STA_DISCONNECTED. */
+}
+
+static void leave_fallback_ap(wifi_runtime_ctx_t *ctx)
+{
+    esp_err_t ret = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to stop fallback AP, will retry: %s", esp_err_to_name(ret));
+        schedule_reconnect(ctx);
+        return;
+    }
+    (void)esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    ctx->fallback_ap_active = false;
+    ctx->ap_client_count = 0;
+    wifi_state_store_update(ctx);
+    ESP_LOGI(TAG, "STA connection restored, fallback AP stopped");
+}
+
 static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     wifi_runtime_ctx_t *ctx = (wifi_runtime_ctx_t *)arg;
@@ -42,15 +110,18 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
         ctx->sta_connected = false;
         wifi_state_store_update(ctx);
-        esp_wifi_connect();
+        if (ctx->initial_connect_done) {
+            schedule_reconnect(ctx);
+        } else {
+            esp_wifi_connect();
+        }
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         ctx->sta_connected = false;
         wifi_state_store_update(ctx);
-        if (ctx->fallback_ap_active) {
-            return;
-        }
         wifi_event_sta_disconnected_t *disconn = (wifi_event_sta_disconnected_t *)event_data;
-        if (ctx->retry_num < WIFI_STA_MAX_RETRY) {
+        if (ctx->initial_connect_done) {
+            schedule_reconnect(ctx);
+        } else if (ctx->retry_num < WIFI_STA_MAX_RETRY) {
             esp_wifi_connect();
             ctx->retry_num++;
             ESP_LOGW(TAG, "retry to connect to AP (attempt %d/%d), reason=%d (%s)",
@@ -63,10 +134,14 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
         ESP_LOGW(TAG, "connect to AP failed, reason=%d (%s)",
                  disconn->reason, wifi_reason_to_str(disconn->reason));
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STACONNECTED) {
+        ctx->ap_client_count++;
         wifi_event_ap_staconnected_t *evt = (wifi_event_ap_staconnected_t *)event_data;
         ESP_LOGI(TAG, "Fallback AP: station connected, aid=%d, mac=%02x:%02x:%02x:%02x:%02x:%02x",
                  evt->aid, evt->mac[0], evt->mac[1], evt->mac[2], evt->mac[3], evt->mac[4], evt->mac[5]);
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_AP_STADISCONNECTED) {
+        if (ctx->ap_client_count > 0) {
+            ctx->ap_client_count--;
+        }
         wifi_event_ap_stadisconnected_t *evt = (wifi_event_ap_stadisconnected_t *)event_data;
         ESP_LOGI(TAG, "Fallback AP: station disconnected, aid=%d, mac=%02x:%02x:%02x:%02x:%02x:%02x",
                  evt->aid, evt->mac[0], evt->mac[1], evt->mac[2], evt->mac[3], evt->mac[4], evt->mac[5]);
@@ -74,7 +149,12 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
         ctx->retry_num = 0;
+        ctx->reconnect_attempt = 0;
+        ctx->reconnect_skips = 0;
         ctx->sta_connected = true;
+        if (ctx->fallback_ap_active) {
+            leave_fallback_ap(ctx);
+        }
         wifi_state_store_update(ctx);
         if (ctx->wifi_event_group) {
             xEventGroupSetBits(ctx->wifi_event_group, WIFI_CONNECTED_BIT);
@@ -103,6 +183,8 @@ static void load_wifi_credentials(wifi_runtime_ctx_t *ctx, wifi_config_t *wifi_c
     }
 
     ctx->loaded_from_nvs = loaded_from_nvs;
+    ctx->has_credentials = wifi_config->sta.ssid[0] != '\0' &&
+                           (loaded_from_nvs || strcmp(MY_WIFI_SSID, WIFI_SSID_PLACEHOLDER) != 0);
     strlcpy(ctx->active_ssid, (char *)wifi_config->sta.ssid, sizeof(ctx->active_ssid));
     wifi_state_store_update(ctx);
 }
@@ -112,9 +194,23 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     ctx->fallback_ap_active = false;
     ctx->sta_connected = false;
     ctx->retry_num = 0;
+    ctx->initial_connect_done = false;
+    ctx->reconnect_attempt = 0;
+    ctx->reconnect_skips = 0;
+    ctx->ap_client_count = 0;
     ctx->instance_any_id = NULL;
     ctx->instance_got_ip = NULL;
     wifi_state_store_update(ctx);
+
+    if (!ctx->reconnect_timer) {
+        const esp_timer_create_args_t timer_args = {
+            .callback = reconnect_timer_cb,
+            .arg = ctx,
+            .name = "wifi_reconnect",
+        };
+        ESP_RETURN_ON_ERROR(esp_timer_create(&timer_args, &ctx->reconnect_timer), TAG,
+                            "Failed to create Wi-Fi reconnect timer");
+    }
 
     ctx->wifi_event_group = xEventGroupCreate();
     ESP_RETURN_ON_FALSE(ctx->wifi_event_group != NULL, ESP_ERR_NO_MEM, TAG, "Failed to create Wi-Fi event group");
@@ -179,6 +275,7 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
         pdFALSE,
         pdFALSE,
         pdMS_TO_TICKS(WIFI_STA_CONNECT_TIMEOUT_MS));
+    ctx->initial_connect_done = true;
 
     if (bits & WIFI_CONNECTED_BIT) {
         ESP_LOGI(TAG, "connected to ap SSID:%s", ctx->active_ssid);
@@ -192,19 +289,11 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
         ret = ESP_FAIL;
     }
 
-    if (ctx->instance_got_ip) {
-        esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, ctx->instance_got_ip);
-        ctx->instance_got_ip = NULL;
+    /* The handlers and the event group stay alive: they drive reconnects for the lifetime of the app. */
+    if (ret == ESP_OK && !ctx->sta_connected) {
+        /* The link dropped before initial_connect_done was set, so nobody has scheduled a retry yet. */
+        schedule_reconnect(ctx);
     }
-    if (ctx->instance_any_id) {
-        esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, ctx->instance_any_id);
-        ctx->instance_any_id = NULL;
-    }
-    if (ctx->wifi_event_group) {
-        vEventGroupDelete(ctx->wifi_event_group);
-        ctx->wifi_event_group = NULL;
-    }
-
     return ret;
 
 fail:

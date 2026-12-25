@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # Pin project to a single ESP-IDF checkout to avoid build cache conflicts
-# between different clones (e.g. /home/alex/esp/esp-idf vs /home/alex/dev/esp32/esp-idf).
+# between different clones: ../esp-idf wins over IDF_PATH.
 get_filename_component(_project_root "${CMAKE_CURRENT_LIST_DIR}" ABSOLUTE)
 get_filename_component(_idf_from_repo "${_project_root}/../esp-idf" REALPATH)
 set(_idf_from_env "$ENV{IDF_PATH}")

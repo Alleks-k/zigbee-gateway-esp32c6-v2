@@ -1,30 +1,28 @@
 #!/usr/bin/env bash
+# Runs idf.py with ESP-IDF from ../esp-idf (the same checkout CMakeLists.txt prefers) or from IDF_PATH.
 set -eo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-IDF_CANDIDATES=(
-  "/home/alex/esp/esp-idf"
-  "/home/alex/dev/esp32/esp-idf"
-)
-
 IDF_ROOT=""
-for cand in "${IDF_CANDIDATES[@]}"; do
-  if [[ -f "${cand}/export.sh" && -f "${cand}/tools/idf.py" ]]; then
-    IDF_ROOT="${cand}"
+for cand in "${SCRIPT_DIR}/../esp-idf" "${IDF_PATH:-}"; do
+  if [[ -n "${cand}" && -f "${cand}/export.sh" && -f "${cand}/tools/idf.py" ]]; then
+    IDF_ROOT="$(cd -- "${cand}" && pwd -P)"
     break
   fi
 done
 
 if [[ -z "${IDF_ROOT}" ]]; then
-  echo "ERROR: ESP-IDF not found. Checked:" >&2
-  for cand in "${IDF_CANDIDATES[@]}"; do
-    echo "  - ${cand}" >&2
-  done
+  echo "ERROR: ESP-IDF not found." >&2
+  echo "Set IDF_PATH to an ESP-IDF checkout or place one at $(dirname -- "${SCRIPT_DIR}")/esp-idf." >&2
   exit 1
 fi
 
 cd "${SCRIPT_DIR}"
-# shellcheck disable=SC1090
-source "${IDF_ROOT}/export.sh" >/dev/null 2>&1
+export IDF_PATH="${IDF_ROOT}"
+# shellcheck disable=SC1091
+if ! source "${IDF_ROOT}/export.sh" >/dev/null; then
+  echo "ERROR: failed to load ESP-IDF from ${IDF_ROOT}." >&2
+  exit 1
+fi
 exec idf.py "$@"

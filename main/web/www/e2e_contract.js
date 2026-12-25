@@ -292,6 +292,21 @@
         await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('TestNet-A'), 3000, 'wifi scan render');
         addResult(true, 'wifi scan job contract rendered');
 
+        const onlineFetch = window.fetch;
+        let lostPolls = 0;
+        window.fetch = async (url, options = {}) => {
+            if (/\/jobs\/\d+$/.test(String(url)) && lostPolls < 2) {
+                lostPolls++;
+                throw new TypeError('Failed to fetch');
+            }
+            return onlineFetch(url, options);
+        };
+        document.getElementById('wifi-scan-results').innerHTML = '';
+        window.scanWifi();
+        await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('TestNet-A'), 4000, 'scan after lost polls');
+        window.fetch = onlineFetch;
+        addResult(lostPolls === 2, 'wifi scan survives a short connection loss');
+
         const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
         window.fetch = ((inner) => async (url, options = {}) => {
             const resp = await inner(url, options);

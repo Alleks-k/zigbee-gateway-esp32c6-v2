@@ -46,7 +46,10 @@ static esp_err_t net_wifi_scan_impl(wifi_ap_info_t **out_list, size_t *out_count
         .ssid = 0,
         .bssid = 0,
         .channel = 0,
-        .show_hidden = true
+        .show_hidden = true,
+        /* Go back to the router's channel between scan steps. Otherwise the gateway is unreachable for about 5 s. */
+        .home_chan_dwell_time = 150,
+        .coex_background_scan = true,
     };
 
     ret = ESP_FAIL;

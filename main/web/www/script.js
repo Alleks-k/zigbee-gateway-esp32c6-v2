@@ -358,7 +358,15 @@ async function submitJob(jobType, extraPayload = {}, options = {}) {
     const start = Date.now();
     let lastState = 'queued';
     while ((Date.now() - start) < timeoutMs) {
-        const pollResp = await requestJson(apiUrl(`/jobs/${jobId}`));
+        let pollResp;
+        try {
+            pollResp = await requestJson(apiUrl(`/jobs/${jobId}`));
+        } catch (err) {
+            // fetch() reports a lost connection as TypeError; the gateway may be away for a moment while it scans.
+            if (!options.retryOffline || !(err instanceof TypeError)) throw err;
+            await sleep(JOB_POLL_INTERVAL_MS);
+            continue;
+        }
         const info = pollResp.data || {};
         const state = String(info.state || 'running');
         if (state !== lastState) {
@@ -1256,7 +1264,7 @@ function scanWifi() {
         });
     };
 
-    submitJob('scan', {}, { label: 'Wi-Fi scan' })
+    submitJob('scan', {}, { label: 'Wi-Fi scan', retryOffline: true })
         .then(info => {
             const result = info.result || {};
             const networks = Array.isArray(result.networks) ? result.networks : [];

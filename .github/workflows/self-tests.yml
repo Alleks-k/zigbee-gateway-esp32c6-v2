@@ -13,6 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install ripgrep
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+
       - name: Check architecture guardrails
         run: ./tools/check_arch_rules.sh
 
@@ -51,7 +56,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run target self-test build
-        run: ./tools/run_target_self_tests.sh
+        shell: bash
+        # GitHub bypasses the image entrypoint, which normally sets up the toolchain.
+        run: |
+          . "$IDF_PATH/export.sh"
+          ./tools/run_target_self_tests.sh
 
       - name: Document hardware rerun gate
         run: |

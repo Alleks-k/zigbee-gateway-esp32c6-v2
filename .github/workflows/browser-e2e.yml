@@ -10,18 +10,19 @@ on:
 jobs:
   browser-contract:
     runs-on: ubuntu-latest
+    container:
+      # Ships the browsers for this Playwright release, so the runner's OS version does not matter.
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
 
       - name: Install Playwright
         run: |
           npm --prefix main/web/www init -y
           npm --prefix main/web/www install --no-audit --no-fund playwright@1.51.1
-          npx --prefix main/web/www playwright install --with-deps chromium
 
       - name: Run headless browser contract
+        # The browser needs a home directory owned by the container's user.
+        env:
+          HOME: /root
         run: node main/web/www/e2e_headless_runner.mjs

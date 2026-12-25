@@ -127,13 +127,20 @@ esp_err_t system_service_factory_reset_and_reboot(system_service_handle_t handle
     if (!handle) {
         return ESP_ERR_INVALID_ARG;
     }
+    /* Set first: a reboot that is already scheduled may fire while the erase below is still running. */
+    handle->factory_reset_on_reboot = true;
     esp_err_t err = gateway_status_to_esp_err(config_service_factory_reset());
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Factory reset failed: %s", esp_err_to_name(err));
     }
     /* Reboot even after a partial failure: some data is already gone, and the final pass retries the rest. */
-    handle->factory_reset_on_reboot = true;
     esp_err_t reboot_err = system_service_schedule_reboot(handle, reboot_delay_ms);
+    if (reboot_err != ESP_OK) {
+        /* Running on with erased storage would save the old device list again. */
+        ESP_LOGE(TAG, "Failed to schedule the reboot (%s), restarting now", esp_err_to_name(reboot_err));
+        (void)config_service_factory_reset();
+        esp_restart();
+    }
     return err != ESP_OK ? err : reboot_err;
 }
 

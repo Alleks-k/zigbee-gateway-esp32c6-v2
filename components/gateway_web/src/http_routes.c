@@ -70,7 +70,11 @@ bool http_routes_register(httpd_handle_t server, ws_manager_handle_t ws_manager,
         .method = HTTP_GET,
         .handler = ws_handler_route,
         .user_ctx = ws_manager,
-        .is_websocket = true
+        .is_websocket = true,
+#if CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT
+        /* ESP-IDF releases with this option no longer call .handler for the handshake itself. */
+        .ws_post_handshake_cb = ws_handler_route,
+#endif
     };
     ok &= register_uri_handler_checked(server, &uri_ws);
 

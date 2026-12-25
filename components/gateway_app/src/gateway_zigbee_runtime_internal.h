@@ -11,12 +11,21 @@
 #include "state_store.h"
 #include "zigbee_service.h"
 
+typedef struct {
+    uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
+    bool responsive;     /* answered an On/Off read since it was last seen joining */
+    uint8_t unanswered;
+} on_off_poll_entry_t;
+
 struct gateway_zigbee_runtime {
     esp_event_handler_instance_t delete_req_handler;
     int64_t last_live_lqi_refresh_us;
     device_service_handle_t device_service;
     gateway_state_handle_t gateway_state;
     zigbee_service_handle_t zigbee_service;
+    on_off_poll_entry_t on_off_poll[MAX_DEVICES];
+    uint32_t on_off_poll_tick;
+    bool on_off_poll_running;
 };
 
 gateway_zigbee_runtime_handle_t gateway_zigbee_runtime_get_active(void);
@@ -25,6 +34,12 @@ void gateway_zigbee_runtime_set_active(gateway_zigbee_runtime_handle_t handle);
 /* Take the Zigbee SDK lock from outside Zigbee callbacks; release with esp_zb_lock_release(). */
 esp_err_t gateway_zigbee_runtime_lock(gateway_zigbee_runtime_handle_t handle);
 void refresh_lqi_from_live_event(gateway_zigbee_runtime_handle_t handle, const char *reason);
+/* Call these with the Zigbee SDK lock held or from Zigbee callbacks. */
+void on_off_poll_start(gateway_zigbee_runtime_handle_t handle);
+/* Read the state shortly, for example after a command. A device that just joined is set up from scratch. */
+void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, bool joined);
+void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
+                         const esp_zb_zcl_attribute_t *attribute);
 void gateway_state_publish(gateway_zigbee_runtime_handle_t handle, bool zigbee_started, bool factory_new);
 void device_delete_request_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
 esp_err_t gateway_zigbee_runtime_action_handler(esp_zb_core_action_callback_id_t callback_id, const void *message);

@@ -116,6 +116,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
             bool factory_new = esp_zb_bdb_is_factory_new();
             ESP_LOGI(TAG, "Device started up. Factory new: %d", factory_new);
             gateway_state_publish(runtime, true, factory_new);
+            on_off_poll_start(runtime);
             if (factory_new) {
                 esp_zb_bdb_start_top_level_commissioning(ESP_ZB_BDB_MODE_NETWORK_FORMATION);
             } else {
@@ -158,6 +159,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
         } else {
             ESP_LOGW(TAG, "Failed to close permit join: %s", esp_err_to_name(close_ret));
         }
+        on_off_read_soon(runtime, params->device_short_addr, true);
         refresh_lqi_from_live_event(runtime, "device_announce");
         break;
     }
@@ -181,10 +183,21 @@ esp_err_t gateway_zigbee_runtime_action_handler(esp_zb_core_action_callback_id_t
         esp_zb_zcl_report_attr_message_t *report = (esp_zb_zcl_report_attr_message_t *)message;
         if (report->cluster == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF &&
             report->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID) {
-            bool state = *(bool *)report->attribute.data.value;
-            ESP_LOGI(TAG, "Device 0x%04x report: State is %s", report->src_address.u.short_addr, state ? "ON" : "OFF");
+            on_off_handle_value(runtime, &report->src_address, report->src_endpoint, &report->attribute);
         }
         refresh_lqi_from_live_event(runtime, "report_attr");
+        break;
+    }
+    case ESP_ZB_CORE_CMD_READ_ATTR_RESP_CB_ID: {
+        const esp_zb_zcl_cmd_read_attr_resp_message_t *resp = (const esp_zb_zcl_cmd_read_attr_resp_message_t *)message;
+        if (resp->info.cluster != ESP_ZB_ZCL_CLUSTER_ID_ON_OFF) {
+            break;
+        }
+        for (const esp_zb_zcl_read_attr_resp_variable_t *var = resp->variables; var; var = var->next) {
+            if (var->status == ESP_ZB_ZCL_STATUS_SUCCESS) {
+                on_off_handle_value(runtime, &resp->info.src_address, resp->info.src_endpoint, &var->attribute);
+            }
+        }
         break;
     }
     case ESP_ZB_CORE_CMD_DEFAULT_RESP_CB_ID:

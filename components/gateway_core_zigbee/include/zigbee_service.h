@@ -30,6 +30,7 @@ void zigbee_service_destroy(zigbee_service_handle_t handle);
 esp_err_t zigbee_service_get_network_status(zigbee_service_handle_t handle, zigbee_network_status_t *out);
 esp_err_t zigbee_service_permit_join(zigbee_service_handle_t handle, uint16_t seconds);
 esp_err_t zigbee_service_send_on_off(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t endpoint, uint8_t on_off);
+gateway_on_off_state_t zigbee_service_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr);
 int zigbee_service_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out, size_t max_items);
 int zigbee_service_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out, size_t max_items);
 esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out,

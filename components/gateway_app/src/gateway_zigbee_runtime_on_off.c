@@ -1,0 +1,215 @@
+#include <string.h>
+
+#include "esp_log.h"
+#include "esp_zigbee_gateway.h"
+#include "gateway_zigbee_runtime_internal.h"
+#include <zcl/esp_zigbee_zcl_core.h>
+
+/*
+ * Keeps the On/Off state of the devices current. Devices report changes on their own once reporting is set up; the
+ * gateway also polls, because some devices do not report and one without power cannot say so.
+ */
+
+static const char *TAG = "ZIGBEE_ON_OFF";
+
+/* The web page controls this endpoint only. */
+#define DEVICE_ENDPOINT 1
+/* One device slot per tick, so each device is asked every 30 s with 10 slots. */
+#define POLL_TICK_MS 3000
+#define POLL_FIRST_ROUND_TICK_MS 500
+/* Devices that never answered, such as sensors, are asked only every tenth round. */
+#define UNRESPONSIVE_ROUND_INTERVAL 10
+#define MAX_UNANSWERED 2
+#define READ_AFTER_COMMAND_MS 400
+#define READ_AFTER_JOIN_MS 1500
+#define REPORT_MAX_INTERVAL_S 300
+
+static bool device_in_list(const zb_device_t *devices, int count, uint16_t short_addr)
+{
+    for (int i = 0; i < count; i++) {
+        if (devices[i].short_addr == short_addr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static on_off_poll_entry_t *poll_entry(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr)
+{
+    if (short_addr == 0) {
+        return NULL;
+    }
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        if (handle->on_off_poll[i].short_addr == short_addr) {
+            return &handle->on_off_poll[i];
+        }
+    }
+
+    zb_device_t devices[MAX_DEVICES];
+    int count = device_service_get_snapshot(handle->device_service, devices, MAX_DEVICES);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        on_off_poll_entry_t *entry = &handle->on_off_poll[i];
+        if (entry->short_addr == 0 || !device_in_list(devices, count, entry->short_addr)) {
+            *entry = (on_off_poll_entry_t){.short_addr = short_addr};
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static void send_read(uint16_t short_addr)
+{
+    uint16_t attribute = ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID;
+    esp_zb_zcl_read_attr_cmd_t req = {
+        .zcl_basic_cmd = {
+            .dst_addr_u.addr_short = short_addr,
+            .dst_endpoint = DEVICE_ENDPOINT,
+            .src_endpoint = ESP_ZB_GATEWAY_ENDPOINT,
+        },
+        .address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT,
+        .clusterID = ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+        .attr_number = 1,
+        .attr_field = &attribute,
+    };
+    esp_zb_zcl_read_attr_cmd_req(&req);
+}
+
+static void bind_done_cb(esp_zb_zdp_status_t status, void *ctx)
+{
+    (void)ctx;
+    if (status != ESP_ZB_ZDP_STATUS_SUCCESS) {
+        ESP_LOGW(TAG, "Bind request failed (0x%x), the state comes from polling", status);
+    }
+}
+
+/* Ask the device to report changes to the gateway: a binding says where to, the configuration says when. */
+static void set_up_reporting(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr)
+{
+    zb_device_t devices[MAX_DEVICES];
+    int count = device_service_get_snapshot(handle->device_service, devices, MAX_DEVICES);
+    for (int i = 0; i < count; i++) {
+        if (devices[i].short_addr != short_addr) {
+            continue;
+        }
+        esp_zb_zdo_bind_req_param_t bind = {
+            .src_endp = DEVICE_ENDPOINT,
+            .cluster_id = ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+            .dst_addr_mode = ESP_ZB_ZDO_BIND_DST_ADDR_MODE_64_BIT_EXTENDED,
+            .dst_endp = ESP_ZB_GATEWAY_ENDPOINT,
+            .req_dst_addr = short_addr,
+        };
+        memcpy(bind.src_address, devices[i].ieee_addr, sizeof(bind.src_address));
+        esp_zb_get_long_address(bind.dst_address_u.addr_long);
+        esp_zb_zdo_device_bind_req(&bind, bind_done_cb, NULL);
+
+        esp_zb_zcl_config_report_record_t record = {
+            .direction = ESP_ZB_ZCL_REPORT_DIRECTION_SEND,
+            .attributeID = ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID,
+            .attrType = ESP_ZB_ZCL_ATTR_TYPE_BOOL,
+            .min_interval = 0,
+            .max_interval = REPORT_MAX_INTERVAL_S,
+            .reportable_change = NULL,
+        };
+        esp_zb_zcl_config_report_cmd_t report = {
+            .zcl_basic_cmd = {
+                .dst_addr_u.addr_short = short_addr,
+                .dst_endpoint = DEVICE_ENDPOINT,
+                .src_endpoint = ESP_ZB_GATEWAY_ENDPOINT,
+            },
+            .address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT,
+            .clusterID = ESP_ZB_ZCL_CLUSTER_ID_ON_OFF,
+            .record_number = 1,
+            .record_field = &record,
+        };
+        esp_zb_zcl_config_report_cmd_req(&report);
+        return;
+    }
+}
+
+static void read_soon_cb(uint8_t index)
+{
+    gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
+    if (handle && index < MAX_DEVICES && handle->on_off_poll[index].short_addr != 0) {
+        send_read(handle->on_off_poll[index].short_addr);
+    }
+}
+
+void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, bool joined)
+{
+    on_off_poll_entry_t *entry = poll_entry(handle, short_addr);
+    if (!entry) {
+        return;
+    }
+    if (joined) {
+        *entry = (on_off_poll_entry_t){.short_addr = short_addr};
+    }
+    uint8_t index = (uint8_t)(entry - handle->on_off_poll);
+    esp_zb_scheduler_alarm_cancel(read_soon_cb, index);
+    esp_zb_scheduler_alarm(read_soon_cb, index, joined ? READ_AFTER_JOIN_MS : READ_AFTER_COMMAND_MS);
+}
+
+static void poll_tick_cb(uint8_t param)
+{
+    gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
+    if (!handle) {
+        return;
+    }
+    uint32_t tick = handle->on_off_poll_tick++;
+    bool first_round = tick < MAX_DEVICES;
+    esp_zb_scheduler_alarm(poll_tick_cb, param, first_round ? POLL_FIRST_ROUND_TICK_MS : POLL_TICK_MS);
+
+    zb_device_t devices[MAX_DEVICES];
+    int count = device_service_get_snapshot(handle->device_service, devices, MAX_DEVICES);
+    int slot = (int)(tick % MAX_DEVICES);
+    if (slot >= count) {
+        return;
+    }
+    on_off_poll_entry_t *entry = poll_entry(handle, devices[slot].short_addr);
+    if (!entry) {
+        return;
+    }
+    if (!entry->responsive && (tick / MAX_DEVICES) % UNRESPONSIVE_ROUND_INTERVAL != 0) {
+        return;
+    }
+    if (entry->responsive && entry->unanswered <= MAX_UNANSWERED && ++entry->unanswered > MAX_UNANSWERED) {
+        ESP_LOGW(TAG, "Device 0x%04x stopped answering", entry->short_addr);
+        (void)device_service_set_on_off(handle->device_service, entry->short_addr, GATEWAY_ON_OFF_UNKNOWN);
+    }
+    send_read(entry->short_addr);
+}
+
+void on_off_poll_start(gateway_zigbee_runtime_handle_t handle)
+{
+    if (!handle->on_off_poll_running) {
+        handle->on_off_poll_running = true;
+        esp_zb_scheduler_alarm(poll_tick_cb, 0, POLL_FIRST_ROUND_TICK_MS);
+    }
+}
+
+void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
+                         const esp_zb_zcl_attribute_t *attribute)
+{
+    if (src->addr_type != ESP_ZB_ZCL_ADDR_TYPE_SHORT || src_endpoint != DEVICE_ENDPOINT ||
+        attribute->id != ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID || attribute->data.type != ESP_ZB_ZCL_ATTR_TYPE_BOOL ||
+        !attribute->data.value) {
+        return;
+    }
+    uint16_t short_addr = src->u.short_addr;
+    gateway_on_off_state_t state = *(const uint8_t *)attribute->data.value ? GATEWAY_ON_OFF_ON : GATEWAY_ON_OFF_OFF;
+    bool changed = device_service_get_on_off(handle->device_service, short_addr) != state;
+    if (device_service_set_on_off(handle->device_service, short_addr, state) != GATEWAY_STATUS_OK) {
+        return;
+    }
+    if (changed) {
+        ESP_LOGI(TAG, "Device 0x%04x is %s", short_addr, state == GATEWAY_ON_OFF_ON ? "ON" : "OFF");
+    }
+    on_off_poll_entry_t *entry = poll_entry(handle, short_addr);
+    if (!entry) {
+        return;
+    }
+    entry->unanswered = 0;
+    if (!entry->responsive) {
+        entry->responsive = true;
+        set_up_reporting(handle, short_addr);
+    }
+}

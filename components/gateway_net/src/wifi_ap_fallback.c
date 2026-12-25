@@ -48,9 +48,21 @@ esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
         ESP_LOGW(TAG, "esp_wifi_stop returned: %s", esp_err_to_name(stop_ret));
     }
 
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "Failed to set AP mode");
+    /* Keep STA enabled when there is a network to return to; the reconnect timer in wifi_sta.c uses it. */
+    wifi_mode_t mode = ctx->has_credentials ? WIFI_MODE_APSTA : WIFI_MODE_AP;
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(mode), TAG, "Failed to set AP mode");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg), TAG, "Failed to configure AP");
-    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "Failed to start fallback AP");
+
+    /* Publish before start: Wi-Fi events may be handled before esp_wifi_start() returns. */
+    ctx->ap_client_count = 0;
+    ctx->sta_connected = false;
+    ctx->fallback_ap_active = true;
+    esp_err_t start_ret = esp_wifi_start();
+    if (start_ret != ESP_OK) {
+        ctx->fallback_ap_active = false;
+        ESP_LOGE(TAG, "Failed to start fallback AP: %s", esp_err_to_name(start_ret));
+        return start_ret;
+    }
     ESP_RETURN_ON_ERROR(esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N),
                         TAG, "Failed to set AP protocol");
     ESP_RETURN_ON_ERROR(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20),
@@ -58,8 +70,6 @@ esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
     if (WIFI_AP_FALLBACK_DISABLE_POWER_SAVE) {
         ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "Failed to disable Wi-Fi power save");
     }
-    ctx->fallback_ap_active = true;
-    ctx->sta_connected = false;
     wifi_state_store_update(ctx);
 
     esp_netif_ip_info_t ap_ip;

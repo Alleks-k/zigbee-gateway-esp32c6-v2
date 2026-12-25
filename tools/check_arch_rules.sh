@@ -3,6 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# Without rg every search below would come back empty and look like a pass.
+if ! command -v rg >/dev/null 2>&1; then
+    echo "ripgrep (rg) is required but not found in PATH."
+    exit 1
+fi
+
 violations=0
 
 check_core_no_repository_headers() {

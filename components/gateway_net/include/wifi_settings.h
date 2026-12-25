@@ -29,7 +29,22 @@
 #define WIFI_STA_PMF_REQUIRED                 false
 #endif
 
+/* Reconnect policy after the boot-time connection attempt */
+#ifndef WIFI_STA_RECONNECT_MIN_MS
+#define WIFI_STA_RECONNECT_MIN_MS             1000
+#endif
+#ifndef WIFI_STA_RECONNECT_MAX_MS
+#define WIFI_STA_RECONNECT_MAX_MS             30000
+#endif
+
 /* Fallback AP policy */
+#ifndef WIFI_AP_FALLBACK_STA_RETRY_MS
+#define WIFI_AP_FALLBACK_STA_RETRY_MS         30000
+#endif
+/* STA retries move the radio off the AP channel, so skip up to this many while someone uses the AP. */
+#ifndef WIFI_AP_FALLBACK_STA_RETRY_MAX_SKIPS
+#define WIFI_AP_FALLBACK_STA_RETRY_MAX_SKIPS  10
+#endif
 #ifndef WIFI_AP_FALLBACK_SSID_PREFIX
 #define WIFI_AP_FALLBACK_SSID_PREFIX          "ZigbeeGW-"
 #endif

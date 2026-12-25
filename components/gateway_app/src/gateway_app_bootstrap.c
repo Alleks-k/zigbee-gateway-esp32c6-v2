@@ -8,6 +8,8 @@
 #include "esp_netif.h"
 #include "esp_spiffs.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "gateway_app_runtime.h"
 #include "gateway_events.h"
 #include "gateway_status_esp.h"
@@ -94,9 +96,36 @@ static esp_err_t gateway_app_attach_device_events(device_service_handle_t device
         &s_device_announce_handler);
 }
 
+/* Blocks the main task. Without saved credentials this never returns: saving them reboots the device. */
+static void gateway_app_wait_for_fallback_ap_stop(gateway_state_handle_t gateway_state)
+{
+    for (;;) {
+        gateway_wifi_state_t wifi_state = {0};
+        if (gateway_state_get_wifi(gateway_state, &wifi_state) == GATEWAY_STATUS_OK &&
+            !wifi_state.fallback_ap_active) {
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+/* These two errors are permanent until the partition is erased, so failing here would mean a reboot loop. */
+static esp_err_t gateway_app_nvs_init(void)
+{
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_LOGE(TAG, "NVS is unusable (%s): erasing it, Wi-Fi settings and device list are lost", esp_err_to_name(ret));
+        ret = nvs_flash_erase();
+        if (ret == ESP_OK) {
+            ret = nvs_flash_init();
+        }
+    }
+    return ret;
+}
+
 void gateway_app_start(void)
 {
-    ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(gateway_app_nvs_init());
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
@@ -131,8 +160,9 @@ void gateway_app_start(void)
         ESP_LOGW(TAG, "Failed to read Wi-Fi state: %s", esp_err_to_name(state_ret));
     }
     if (state_ret == ESP_OK && wifi_state.fallback_ap_active) {
-        ESP_LOGW(TAG, "Fallback AP mode active: Zigbee stack startup is postponed to keep web setup stable");
-        return;
+        ESP_LOGW(TAG, "Fallback AP mode active: Zigbee stack startup is postponed until STA connects");
+        gateway_app_wait_for_fallback_ap_stop(s_runtime_handles.gateway_state);
+        ESP_LOGI(TAG, "Fallback AP stopped: starting the postponed Zigbee stack");
     }
 
     ESP_ERROR_CHECK(gateway_zigbee_runtime_start(s_runtime_handles.zigbee_runtime));

@@ -108,7 +108,7 @@ esp_err_t wifi_init_sta_and_wait(wifi_runtime_ctx_t *ctx)
     ret = wifi_sta_connect_and_wait(ctx);
 #endif
     if (ret == ESP_OK) {
-        wifi_state_store_update(ctx);
+        /* The GOT_IP handler has already published the state; doing it here could overwrite a newer one. */
         return ESP_OK;
     }
 

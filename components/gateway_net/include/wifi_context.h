@@ -4,6 +4,7 @@
 #include "esp_err.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_timer.h"
 #include "freertos/event_groups.h"
 #include "state_store.h"
 
@@ -26,6 +27,14 @@ typedef struct wifi_runtime_ctx {
     bool fallback_ap_active;
     bool sta_connected;
     bool loaded_from_nvs;
+    /* False only while the credentials are still the wifi_credentials.h placeholder. */
+    bool has_credentials;
+    /* Set once the boot-time connection attempt is over; from then on the reconnect timer owns retries. */
+    bool initial_connect_done;
+    esp_timer_handle_t reconnect_timer;
+    uint32_t reconnect_attempt;
+    uint32_t reconnect_skips;
+    int ap_client_count;
     gateway_state_handle_t gateway_state;
     struct wifi_service *wifi_service;
     struct system_service *system_service;

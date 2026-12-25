@@ -79,8 +79,14 @@ void device_delete_request_event_handler(void *arg, esp_event_base_t event_base,
     }
 
     gateway_device_delete_request_event_t *evt = (gateway_device_delete_request_event_t *)event_data;
+    esp_err_t ret = gateway_zigbee_runtime_lock(runtime);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Leave request for 0x%04x not sent: %s", evt->short_addr, esp_err_to_name(ret));
+        return;
+    }
     esp_zb_bdb_open_network(0);
     send_leave_command(evt->short_addr, evt->ieee_addr);
+    esp_zb_lock_release();
 }
 
 void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)

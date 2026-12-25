@@ -50,12 +50,13 @@ static esp_err_t net_wifi_scan_impl(wifi_ap_info_t **out_list, size_t *out_count
     };
 
     ret = ESP_FAIL;
-    for (int attempt = 0; attempt < 3; attempt++) {
+    for (int attempt = 0; attempt < 20; attempt++) {
         ret = esp_wifi_scan_start(&scan_config, true);
         if (ret == ESP_OK) {
             break;
         }
         if (ret == ESP_ERR_WIFI_STATE) {
+            /* A background STA connection attempt is running; it takes a few seconds to finish. */
             vTaskDelay(pdMS_TO_TICKS(250));
             continue;
         }

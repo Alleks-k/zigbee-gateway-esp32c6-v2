@@ -33,6 +33,16 @@ let wsConnected = false;
 let lqiAutoRefreshInFlight = false;
 let lqiLastRefreshStartedAtMs = 0;
 
+/** Екранує текст перед вставкою в HTML або SVG. Назви мереж і пристроїв приходять ззовні. */
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 function apiUrl(path) {
     return API_BASE + path;
 }
@@ -510,16 +520,20 @@ function renderDevices(devices) {
 
         li.innerHTML = `
             <div class="dev-info">
-                <strong>${displayName}</strong>
+                <strong>${escapeHtml(displayName)}</strong>
                 <small>Addr: ${addrHex}</small>
             </div>
             <div class="dev-actions">
-                <button class="btn-on" onclick="controlDevice(${dev.short_addr}, 1, 1)">${ICONS.on} ON</button>
-                <button class="btn-off" onclick="controlDevice(${dev.short_addr}, 1, 0)">${ICONS.off} OFF</button>
-                <button class="btn-edit" onclick="openEditModal(${dev.short_addr}, '${displayName.replace(/'/g, "\\'")}')">${ICONS.edit}</button>
-                <button class="btn-del" onclick="deleteDevice(${dev.short_addr})">${ICONS.delete}</button>
+                <button class="btn-on">${ICONS.on} ON</button>
+                <button class="btn-off">${ICONS.off} OFF</button>
+                <button class="btn-edit">${ICONS.edit}</button>
+                <button class="btn-del">${ICONS.delete}</button>
             </div>
         `;
+        li.querySelector('.btn-on').addEventListener('click', () => controlDevice(dev.short_addr, 1, 1));
+        li.querySelector('.btn-off').addEventListener('click', () => controlDevice(dev.short_addr, 1, 0));
+        li.querySelector('.btn-edit').addEventListener('click', () => openEditModal(dev.short_addr, displayName));
+        li.querySelector('.btn-del').addEventListener('click', () => deleteDevice(dev.short_addr));
         list.appendChild(li);
     });
 
@@ -703,7 +717,7 @@ function renderRouterHints(rows) {
         return;
     }
 
-    root.innerHTML = hints.map((h) => `<li class="${h.cls}">${h.text}</li>`).join('');
+    root.innerHTML = hints.map((h) => `<li class="${h.cls}">${escapeHtml(h.text)}</li>`).join('');
 }
 
 function qualityStrokeColor(quality) {
@@ -774,7 +788,7 @@ function renderLqiGraph(rows) {
 
     const nodeSvg = nodes.map((n) => `
         <circle cx="${n.x}" cy="${n.y}" r="8" fill="#ffffff" stroke="${qualityStrokeColor(n.quality)}" stroke-width="2"></circle>
-        <text x="${n.x + 11}" y="${n.y + 4}" font-size="11" fill="#334155">${n.name}</text>
+        <text x="${n.x + 11}" y="${n.y + 4}" font-size="11" fill="#334155">${escapeHtml(n.name)}</text>
         <text x="${n.x + 11}" y="${n.y + 18}" font-size="10" fill="#64748b">${graphSignalLabel(n.lqi, n.rssi)}</text>
     `).join('');
 
@@ -783,7 +797,7 @@ function renderLqiGraph(rows) {
             <rect x="0" y="0" width="${width}" height="${height}" fill="transparent"></rect>
             ${edgesSvg}
             <circle cx="${cx}" cy="${cy}" r="12" fill="#0d6efd" stroke="#1e3a8a" stroke-width="2"></circle>
-            <text x="${cx + 16}" y="${cy + 4}" font-size="12" font-weight="700" fill="#1e293b">GW ${gwLabel}</text>
+            <text x="${cx + 16}" y="${cy + 4}" font-size="12" font-weight="700" fill="#1e293b">GW ${escapeHtml(gwLabel)}</text>
             ${nodeSvg}
         </svg>
     `;
@@ -895,7 +909,7 @@ function renderLqiTable(rows, meta) {
         const qualityLabel = weakLink ? `${quality}<span class="lqi-weak-badge">weak link</span>` : quality;
 
         tr.innerHTML = `
-            <td>${(row.name || 'Пристрій')}</td>
+            <td>${escapeHtml(row.name || 'Пристрій')}</td>
             <td>${addrHex}</td>
             <td>${lqiText}</td>
             <td class="lqi-age-cell">${ageText}</td>
@@ -1039,8 +1053,8 @@ function scanWifi() {
             const lockIcon = net.auth === 0 ? ICONS.unlock : ICONS.lock;
             
             div.innerHTML = `
-                <span>${lockIcon} <strong>${net.ssid}</strong></span>
-                <span class="scan-rssi">${net.rssi} dBm</span>
+                <span>${lockIcon} <strong>${escapeHtml(net.ssid)}</strong></span>
+                <span class="scan-rssi">${escapeHtml(net.rssi)} dBm</span>
             `;
             
             // При кліку підставляємо SSID у поле вводу
@@ -1062,7 +1076,7 @@ function scanWifi() {
         })
         .catch(err => {
             console.error(err);
-            resultsDiv.innerHTML = `<div class="scan-item" style="color:red;">Помилка сканування: ${err.message || 'unknown'}</div>`;
+            resultsDiv.innerHTML = `<div class="scan-item" style="color:red;">Помилка сканування: ${escapeHtml(err.message || 'unknown')}</div>`;
         })
         .finally(() => setButtonBusy('scanWifiBtn', false));
 }

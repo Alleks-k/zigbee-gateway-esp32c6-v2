@@ -206,6 +206,36 @@
         await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('TestNet-A'), 3000, 'wifi scan render');
         addResult(true, 'wifi scan job contract rendered');
 
+        const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
+        window.fetch = ((inner) => async (url, options = {}) => {
+            const resp = await inner(url, options);
+            if (!/\/jobs\/\d+$/.test(String(url))) return resp;
+            return new Response(JSON.stringify({
+                status: 'ok',
+                data: { state: 'succeeded', done: true, result: { networks: [{ ssid: evil, rssi: -40, auth: 3 }] } },
+            }), { status: 200 });
+        })(window.fetch);
+        window.scanWifi();
+        await waitFor(() => document.getElementById('wifi-scan-results').textContent.includes('onerror'), 3000, 'evil ssid render');
+        await sleep(100);
+        // Render last and check synchronously: background refreshes redraw these blocks.
+        window.renderDevices([{ short_addr: 0x3003, name: evil }]);
+        window.renderLqiTable(
+            [{ short_addr: 0x3003, name: evil, lqi: 40, rssi: -95, quality: 'bad', direct: true, source: 'neighbor_table', updated_ms: 1 }],
+            { source: 'neighbor_table', updated_ms: 1 }
+        );
+        const strong = document.querySelector('#deviceList strong');
+        const injected = document.querySelectorAll('img, #xss').length;
+        addResult(injected === 0 && !window.__xss, 'device and network names are not interpreted as HTML');
+        addResult(strong.textContent === evil, 'special characters in a name are shown as is');
+        ['#lqiTableBody', '#lqiGraph', '#lqiHints'].forEach((sel) => {
+            addResult(document.querySelector(sel).textContent.includes('onerror'), `${sel} shows the name as text`);
+        });
+        document.querySelector('#deviceList .btn-edit').click();
+        addResult(document.getElementById('editNameInput').value === evil && !window.__xss, 'edit dialog receives the exact name');
+        await sleep(200);
+        addResult(!window.__xss, 'no injected script has run');
+
         await sleep(50);
         addResult(true, 'All browser e2e contracts passed');
     }

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "config_service.h"
+#include "wifi_credential_field.h"
 #include "config_repository.h"
 #include "device_repository.h"
 #include "storage_schema.h"
@@ -202,6 +203,28 @@ static void test_validate_wifi_credentials_rules(void)
     assert(config_service_validate_wifi_credentials("ssid", "12345678") == GATEWAY_STATUS_OK);
 }
 
+static void test_wifi_credentials_of_maximum_length(void)
+{
+    static const char ssid[] = "12345678901234567890123456789012";
+    static const char key[] = "0123456789abcdefABCDEF00000000000123456789abcdefABCDEF0000000000";
+    static const char text[] = "0123456789abcdefABCDEF00000000000123456789abcdefABCDEF000000000z";
+    assert(strlen(ssid) == GATEWAY_WIFI_SSID_MAX_LEN && strlen(key) == GATEWAY_WIFI_PASSWORD_MAX_LEN);
+
+    assert(config_service_validate_wifi_credentials(ssid, key) == GATEWAY_STATUS_OK);
+    assert(config_service_validate_wifi_credentials(ssid, text) == GATEWAY_STATUS_INVALID_ARG);
+    assert(config_service_validate_wifi_credentials(ssid, text + 1) == GATEWAY_STATUS_OK);
+
+    uint8_t ssid_field[GATEWAY_WIFI_SSID_MAX_LEN];
+    uint8_t password_field[GATEWAY_WIFI_PASSWORD_MAX_LEN];
+    wifi_credential_to_field(ssid_field, sizeof(ssid_field), ssid);
+    wifi_credential_to_field(password_field, sizeof(password_field), key);
+    assert(memcmp(ssid_field, ssid, sizeof(ssid_field)) == 0);
+    assert(memcmp(password_field, key, sizeof(password_field)) == 0);
+
+    wifi_credential_to_field(ssid_field, sizeof(ssid_field), "Home");
+    assert(memcmp(ssid_field, "Home\0\0", 6) == 0 && ssid_field[sizeof(ssid_field) - 1] == 0);
+}
+
 static void test_save_wifi_credentials_delegates_only_when_valid(void)
 {
     reset_stub();
@@ -296,6 +319,7 @@ int main(void)
     test_active_ap_password();
     printf("Running host tests: core_config_service_host_test\n");
     test_validate_wifi_credentials_rules();
+    test_wifi_credentials_of_maximum_length();
     test_save_wifi_credentials_delegates_only_when_valid();
     test_load_wifi_credentials_sanitizes_invalid_storage_data();
     test_load_wifi_credentials_passthrough_and_args();

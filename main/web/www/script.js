@@ -1310,6 +1310,10 @@ function saveWifiSettings() {
         showToast("Пароль повинен бути від 8 до 64 символів.");
         return;
     }
+    if (password.length === 64 && !/^[0-9a-f]+$/i.test(password)) {
+        showToast("Пароль із 64 символів може містити лише цифри та літери A–F.");
+        return;
+    }
 
     requestJson(apiUrl('/settings/wifi'), {
         method: 'POST',

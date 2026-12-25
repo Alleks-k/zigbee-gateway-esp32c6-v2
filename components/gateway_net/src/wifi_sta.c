@@ -1,4 +1,5 @@
 #include "wifi_sta.h"
+#include "wifi_credential_field.h"
 #include "wifi_credentials.h"
 #include "wifi_settings.h"
 #include "wifi_init.h"
@@ -165,10 +166,10 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
 static void load_wifi_credentials(wifi_runtime_ctx_t *ctx, wifi_config_t *wifi_config)
 {
     bool loaded_from_nvs = false;
+    char ssid[GATEWAY_WIFI_SSID_MAX_LEN + 1];
+    char password[GATEWAY_WIFI_PASSWORD_MAX_LEN + 1];
     esp_err_t err = gateway_status_to_esp_err(config_service_load_wifi_credentials(
-        (char *)wifi_config->sta.ssid, sizeof(wifi_config->sta.ssid),
-        (char *)wifi_config->sta.password, sizeof(wifi_config->sta.password),
-        &loaded_from_nvs));
+        ssid, sizeof(ssid), password, sizeof(password), &loaded_from_nvs));
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Failed to load Wi-Fi settings from storage: %s", esp_err_to_name(err));
     }
@@ -178,14 +179,16 @@ static void load_wifi_credentials(wifi_runtime_ctx_t *ctx, wifi_config_t *wifi_c
 
     if (!loaded_from_nvs) {
         ESP_LOGI(TAG, "Using default credentials from wifi_credentials.h");
-        strlcpy((char *)wifi_config->sta.ssid, MY_WIFI_SSID, sizeof(wifi_config->sta.ssid));
-        strlcpy((char *)wifi_config->sta.password, MY_WIFI_PASSWORD, sizeof(wifi_config->sta.password));
+        strlcpy(ssid, MY_WIFI_SSID, sizeof(ssid));
+        strlcpy(password, MY_WIFI_PASSWORD, sizeof(password));
     }
+    wifi_credential_to_field(wifi_config->sta.ssid, sizeof(wifi_config->sta.ssid), ssid);
+    wifi_credential_to_field(wifi_config->sta.password, sizeof(wifi_config->sta.password), password);
 
     ctx->loaded_from_nvs = loaded_from_nvs;
-    ctx->has_credentials = wifi_config->sta.ssid[0] != '\0' &&
+    ctx->has_credentials = ssid[0] != '\0' &&
                            (loaded_from_nvs || strcmp(MY_WIFI_SSID, WIFI_SSID_PLACEHOLDER) != 0);
-    strlcpy(ctx->active_ssid, (char *)wifi_config->sta.ssid, sizeof(ctx->active_ssid));
+    strlcpy(ctx->active_ssid, ssid, sizeof(ctx->active_ssid));
     wifi_state_store_update(ctx);
 }
 

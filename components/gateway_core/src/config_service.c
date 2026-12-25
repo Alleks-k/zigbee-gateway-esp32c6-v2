@@ -82,6 +82,11 @@ gateway_status_t config_service_get_schema_version(int32_t *out_version)
     return config_schema_get_effective_version(out_version);
 }
 
+static bool is_hex(const char *text)
+{
+    return text[strspn(text, "0123456789abcdefABCDEF")] == '\0';
+}
+
 gateway_status_t config_service_validate_wifi_credentials(const char *ssid, const char *password)
 {
     if (!ssid || !password) {
@@ -94,6 +99,10 @@ gateway_status_t config_service_validate_wifi_credentials(const char *ssid, cons
         return GATEWAY_STATUS_INVALID_ARG;
     }
     if (pass_len < 8 || pass_len > GATEWAY_WIFI_PASSWORD_MAX_LEN) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    /* A text password has up to 63 characters; 64 mean the network key itself, written in hex. */
+    if (pass_len == GATEWAY_WIFI_PASSWORD_MAX_LEN && !is_hex(password)) {
         return GATEWAY_STATUS_INVALID_ARG;
     }
 

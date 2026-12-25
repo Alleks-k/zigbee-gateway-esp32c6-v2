@@ -1,4 +1,5 @@
 #include "wifi_sta.h"
+#include "wifi_ap_fallback.h"
 #include "wifi_credential_field.h"
 #include "wifi_credentials.h"
 #include "wifi_settings.h"
@@ -14,6 +15,8 @@
 #include <string.h>
 
 static const char *TAG = "wifi_init";
+/* Kept for retries after the driver has refused it. */
+static wifi_config_t s_sta_config;
 
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT      BIT1
@@ -38,7 +41,7 @@ static const char *wifi_reason_to_str(uint8_t reason)
 
 static void schedule_reconnect(wifi_runtime_ctx_t *ctx)
 {
-    if (!ctx->reconnect_timer || !ctx->has_credentials) {
+    if (!ctx->reconnect_timer || (!ctx->has_credentials && !ctx->driver_start_failed)) {
         return;
     }
 
@@ -64,29 +67,47 @@ static void leave_fallback_ap(wifi_runtime_ctx_t *ctx);
 
 static esp_err_t configure_sta(wifi_runtime_ctx_t *ctx)
 {
-    esp_err_t ret = esp_wifi_set_config(WIFI_IF_STA, &ctx->sta_config);
+    esp_err_t ret = esp_wifi_set_config(WIFI_IF_STA, &s_sta_config);
     ctx->sta_configured = ret == ESP_OK;
     return ret;
 }
 
-/* Also recovers from errors at boot: the driver may be stopped, or may not have accepted the settings yet. */
-static esp_err_t start_connecting(wifi_runtime_ctx_t *ctx)
+/* STA_START then schedules the connection. The access point is for a gateway that cannot act as a station. */
+static esp_err_t restart_driver(wifi_runtime_ctx_t *ctx)
 {
-    if (!ctx->sta_configured) {
-        ESP_RETURN_ON_ERROR(configure_sta(ctx), TAG, "Failed to set STA config");
+    esp_err_t ret = ESP_ERR_INVALID_STATE;
+    if (ctx->has_credentials) {
+        ret = esp_wifi_set_mode(WIFI_MODE_STA);
+        if (ret == ESP_OK) {
+            ret = configure_sta(ctx);
+        }
+        if (ret == ESP_OK) {
+            ret = esp_wifi_start();
+        }
     }
-    esp_err_t ret = esp_wifi_connect();
-    if (ret == ESP_ERR_WIFI_NOT_STARTED && !ctx->fallback_ap_active) {
-        /* Station only: a half-configured access point must not come up. */
-        ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "Failed to set STA mode");
-        /* STA_START schedules the connection. */
-        ret = esp_wifi_start();
+    if (ret != ESP_OK) {
+        ret = wifi_start_fallback_ap(ctx);
+    }
+    if (ret == ESP_OK) {
+        ctx->driver_start_failed = false;
     }
     return ret;
 }
 
+static esp_err_t start_connecting(wifi_runtime_ctx_t *ctx)
+{
+    if (ctx->driver_start_failed) {
+        return restart_driver(ctx);
+    }
+    if (!ctx->sta_configured) {
+        ESP_RETURN_ON_ERROR(configure_sta(ctx), TAG, "Failed to set STA config");
+    }
+    return esp_wifi_connect();
+}
+
 void wifi_sta_keep_trying(wifi_runtime_ctx_t *ctx)
 {
+    ctx->driver_start_failed = true;
     schedule_reconnect(ctx);
 }
 
@@ -227,6 +248,7 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     ctx->retry_num = 0;
     ctx->initial_connect_done = false;
     ctx->sta_configured = false;
+    ctx->driver_start_failed = false;
     ctx->reconnect_attempt = 0;
     ctx->reconnect_skips = 0;
     ctx->ap_client_count = 0;
@@ -282,7 +304,7 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
         return ret;
     }
 
-    ctx->sta_config = (wifi_config_t){
+    s_sta_config = (wifi_config_t){
         .sta = {
             .threshold.authmode = WIFI_AUTH_WPA2_PSK,
             .pmf_cfg = {
@@ -291,9 +313,9 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
             },
         },
     };
-    ctx->sta_config.sta.threshold.authmode = WIFI_STA_AUTHMODE_THRESHOLD;
+    s_sta_config.sta.threshold.authmode = WIFI_STA_AUTHMODE_THRESHOLD;
 
-    load_wifi_credentials(ctx, &ctx->sta_config);
+    load_wifi_credentials(ctx, &s_sta_config);
 
     ESP_GOTO_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), fail, TAG, "Failed to set STA mode");
     ESP_GOTO_ON_ERROR(configure_sta(ctx), fail, TAG, "Failed to set STA config");

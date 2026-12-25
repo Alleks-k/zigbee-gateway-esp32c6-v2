@@ -1,17 +1,18 @@
 #include "job_queue_json.h"
 
-#include "config_service.h"
 #include "rcp_tool.h"
 #include "system_service.h"
 #include "wifi_service.h"
 #include "zigbee_service.h"
 
 #include "cJSON.h"
-#include "gateway_status_esp.h"
 
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+/* Long enough for the web UI, which polls every 600 ms, to read the job result. */
+#define FACTORY_RESET_REBOOT_DELAY_MS 1500
 
 esp_err_t job_queue_json_build_scan_result_with_services(struct wifi_service *wifi_service_handle, char *out, size_t out_size)
 {
@@ -64,27 +65,33 @@ esp_err_t job_queue_json_build_scan_result_with_services(struct wifi_service *wi
     return ESP_OK;
 }
 
-esp_err_t job_queue_json_build_factory_reset_result(char *out, size_t out_size)
+esp_err_t job_queue_json_build_factory_reset_result_with_services(struct system_service *system_service_handle,
+                                                                  char *out,
+                                                                  size_t out_size)
 {
-    esp_err_t err = gateway_status_to_esp_err(config_service_factory_reset());
+    if (!system_service_handle) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    /* The reboot is required: the erased data is still in RAM and could be saved again. */
+    esp_err_t err = system_service_factory_reset_and_reboot(system_service_handle, FACTORY_RESET_REBOOT_DELAY_MS);
     if (err != ESP_OK) {
         return err;
     }
 
-    config_service_factory_reset_report_t report = {0};
-    err = gateway_status_to_esp_err(config_service_get_last_factory_reset_report(&report));
+    system_factory_reset_report_t report = {0};
+    err = system_service_get_last_factory_reset_report(system_service_handle, &report);
     if (err != ESP_OK) {
         return err;
     }
 
     int written = snprintf(
         out, out_size,
-        "{\"message\":\"Factory reset completed\",\"details\":{\"wifi\":\"%s\",\"devices\":\"%s\","
+        "{\"message\":\"Factory reset completed. Rebooting...\",\"details\":{\"wifi\":\"%s\",\"devices\":\"%s\","
         "\"zigbee_storage\":\"%s\",\"zigbee_fct\":\"%s\"}}",
-        esp_err_to_name(gateway_status_to_esp_err(report.wifi_err)),
-        esp_err_to_name(gateway_status_to_esp_err(report.devices_err)),
-        esp_err_to_name(gateway_status_to_esp_err(report.zigbee_storage_err)),
-        esp_err_to_name(gateway_status_to_esp_err(report.zigbee_fct_err)));
+        esp_err_to_name(report.wifi_err),
+        esp_err_to_name(report.devices_err),
+        esp_err_to_name(report.zigbee_storage_err),
+        esp_err_to_name(report.zigbee_fct_err));
     if (written < 0 || (size_t)written >= out_size) {
         return ESP_ERR_NO_MEM;
     }

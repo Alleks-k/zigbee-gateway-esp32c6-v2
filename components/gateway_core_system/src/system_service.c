@@ -17,6 +17,8 @@ struct system_service {
     SemaphoreHandle_t reboot_mutex;
     bool reboot_scheduled;
     uint32_t reboot_schedule_count;
+    uint32_t reboot_delay_ms;
+    volatile bool factory_reset_on_reboot;
 };
 
 static esp_err_t ensure_reboot_mutex(system_service_handle_t handle)
@@ -69,8 +71,15 @@ void system_service_register_telemetry_impl(system_service_handle_t handle, syst
 
 static void reboot_task(void *arg)
 {
-    uint32_t delay_ms = (uint32_t)(uintptr_t)arg;
-    vTaskDelay(pdMS_TO_TICKS(delay_ms));
+    system_service_handle_t handle = (system_service_handle_t)arg;
+    vTaskDelay(pdMS_TO_TICKS(handle->reboot_delay_ms));
+    if (handle->factory_reset_on_reboot) {
+        /* Zigbee and the device list stayed live during the delay and may have saved their data again. */
+        gateway_status_t status = config_service_factory_reset();
+        if (status != GATEWAY_STATUS_OK) {
+            ESP_LOGE(TAG, "Final factory reset pass failed: %s", esp_err_to_name(gateway_status_to_esp_err(status)));
+        }
+    }
     esp_restart();
 }
 
@@ -97,9 +106,10 @@ esp_err_t system_service_schedule_reboot(system_service_handle_t handle, uint32_
         return ESP_OK;
     }
     handle->reboot_scheduled = true;
+    handle->reboot_delay_ms = delay_ms;
     xSemaphoreGive(handle->reboot_mutex);
 
-    BaseType_t ok = xTaskCreate(reboot_task, "zgw_reboot", 2048, (void *)(uintptr_t)delay_ms, 5, NULL);
+    BaseType_t ok = xTaskCreate(reboot_task, "zgw_reboot", 4096, handle, 5, NULL);
     if (ok != pdPASS) {
         xSemaphoreTake(handle->reboot_mutex, portMAX_DELAY);
         handle->reboot_scheduled = false;
@@ -120,9 +130,11 @@ esp_err_t system_service_factory_reset_and_reboot(system_service_handle_t handle
     esp_err_t err = gateway_status_to_esp_err(config_service_factory_reset());
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Factory reset failed: %s", esp_err_to_name(err));
-        return err;
     }
-    return system_service_schedule_reboot(handle, reboot_delay_ms);
+    /* Reboot even after a partial failure: some data is already gone, and the final pass retries the rest. */
+    handle->factory_reset_on_reboot = true;
+    esp_err_t reboot_err = system_service_schedule_reboot(handle, reboot_delay_ms);
+    return err != ESP_OK ? err : reboot_err;
 }
 
 esp_err_t system_service_get_last_factory_reset_report(system_service_handle_t handle, system_factory_reset_report_t *out_report)

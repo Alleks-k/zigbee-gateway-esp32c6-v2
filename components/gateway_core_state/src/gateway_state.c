@@ -183,11 +183,17 @@ gateway_status_t gateway_state_update_lqi(gateway_state_handle_t handle,
     }
     if (idx < 0) {
         if (handle->lqi_cache_count >= GATEWAY_STATE_LQI_CACHE_CAPACITY) {
-            gateway_state_lock_ctx_exit(&handle->lock_ctx, handle->state_lock);
-            return GATEWAY_STATUS_NO_MEM;
+            /* Short addresses change on rejoin, so the cache fills up with dead ones: replace the oldest. */
+            idx = 0;
+            for (int i = 1; i < handle->lqi_cache_count; i++) {
+                if (handle->lqi_cache[i].updated_ms < handle->lqi_cache[idx].updated_ms) {
+                    idx = i;
+                }
+            }
+        } else {
+            idx = handle->lqi_cache_count;
+            handle->lqi_cache_count++;
         }
-        idx = handle->lqi_cache_count;
-        handle->lqi_cache_count++;
     }
 
     handle->lqi_cache[idx].short_addr = short_addr;

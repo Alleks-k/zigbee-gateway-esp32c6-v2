@@ -33,6 +33,112 @@ static void test_upsert_add_and_update(void)
     assert(update_result == DEVICE_SERVICE_RULES_RESULT_UPDATED);
     assert(count == 1);
     assert(memcmp(devices[0].ieee_addr, ieee_b, sizeof(gateway_ieee_addr_t)) == 0);
+    assert(device_service_rules_upsert(devices, &count, 2, 0x1234, ieee_b, "Device") ==
+           DEVICE_SERVICE_RULES_RESULT_NO_CHANGE);
+}
+
+static void test_rejoin_with_new_short_addr_keeps_record(void)
+{
+    gateway_device_record_t devices[2] = {0};
+    int count = 0;
+    gateway_ieee_addr_t ieee_a = {0};
+    gateway_ieee_addr_t ieee_b = {0};
+    set_ieee(ieee_a, 0x10);
+    set_ieee(ieee_b, 0x20);
+    device_service_rules_upsert(devices, &count, 2, 0x0001, ieee_a, "Device");
+    device_service_rules_upsert(devices, &count, 2, 0x0002, ieee_b, "Device");
+    assert(device_service_rules_rename(devices, count, 0x0001, "Kitchen"));
+
+    /* Works with a full table, keeps a user name and refreshes a default one. */
+    assert(device_service_rules_upsert(devices, &count, 2, 0x0011, ieee_a, "Device") ==
+           DEVICE_SERVICE_RULES_RESULT_UPDATED);
+    assert(device_service_rules_upsert(devices, &count, 2, 0x0022, ieee_b, "Device") ==
+           DEVICE_SERVICE_RULES_RESULT_UPDATED);
+    assert(count == 2);
+    assert(devices[0].short_addr == 0x0011);
+    assert(strcmp(devices[0].name, "Kitchen") == 0);
+    assert(devices[1].short_addr == 0x0022);
+    assert(strcmp(devices[1].name, "Device 0x0022") == 0);
+}
+
+static void test_short_addr_taken_over_by_another_device(void)
+{
+    gateway_ieee_addr_t ieee_a = {0};
+    gateway_ieee_addr_t ieee_b = {0};
+    set_ieee(ieee_a, 0x10);
+    set_ieee(ieee_b, 0x20);
+
+    /* Unknown device: must not inherit the name. */
+    gateway_device_record_t devices[3] = {0};
+    int count = 0;
+    device_service_rules_upsert(devices, &count, 3, 0x0001, ieee_a, "Device");
+    assert(device_service_rules_rename(devices, count, 0x0001, "Kitchen"));
+    assert(device_service_rules_upsert(devices, &count, 3, 0x0001, ieee_b, "Device") ==
+           DEVICE_SERVICE_RULES_RESULT_UPDATED);
+    assert(count == 1);
+    assert(strcmp(devices[0].name, "Device 0x0001") == 0);
+
+    /* Known device moving to an address of an earlier and of a later record. */
+    for (int pass = 0; pass < 2; pass++) {
+        memset(devices, 0, sizeof(devices));
+        count = 0;
+        device_service_rules_upsert(devices, &count, 3, 0x0001, ieee_a, "Device");
+        device_service_rules_upsert(devices, &count, 3, 0x0002, ieee_b, "Device");
+        uint16_t from = pass == 0 ? 0x0002 : 0x0001;
+        uint16_t to = pass == 0 ? 0x0001 : 0x0002;
+        const uint8_t *mover = pass == 0 ? ieee_b : ieee_a;
+        assert(device_service_rules_rename(devices, count, from, "Mover"));
+        assert(device_service_rules_upsert(devices, &count, 3, to, mover, "Device") ==
+               DEVICE_SERVICE_RULES_RESULT_UPDATED);
+        assert(count == 1);
+        assert(devices[0].short_addr == to);
+        assert(memcmp(devices[0].ieee_addr, mover, sizeof(gateway_ieee_addr_t)) == 0);
+        assert(strcmp(devices[0].name, "Mover") == 0);
+    }
+}
+
+static void test_saved_duplicates_are_merged(void)
+{
+    gateway_device_record_t devices[3] = {0};
+    gateway_ieee_addr_t ieee_a = {0};
+    gateway_ieee_addr_t ieee_b = {0};
+    set_ieee(ieee_a, 0x10);
+    set_ieee(ieee_b, 0x20);
+    int count = 3;
+    devices[0].short_addr = 0x0001;
+    memcpy(devices[0].ieee_addr, ieee_a, sizeof(ieee_a));
+    strcpy(devices[0].name, "Kitchen");
+    devices[1].short_addr = 0x0002;
+    memcpy(devices[1].ieee_addr, ieee_b, sizeof(ieee_b));
+    strcpy(devices[1].name, "Hall");
+    devices[2].short_addr = 0x0003;
+    memcpy(devices[2].ieee_addr, ieee_a, sizeof(ieee_a));
+    strcpy(devices[2].name, "Device 0x0003");
+
+    assert(device_service_rules_upsert(devices, &count, 3, 0x0003, ieee_a, "Device") ==
+           DEVICE_SERVICE_RULES_RESULT_UPDATED);
+    assert(count == 2);
+    assert(devices[0].short_addr == 0x0003);
+    assert(strcmp(devices[0].name, "Kitchen") == 0);
+    assert(strcmp(devices[1].name, "Hall") == 0);
+
+    /* The user named the newer duplicate instead; with two user names the newer one wins. */
+    const char *old_names[] = {"Device 0x0001", "Old name"};
+    for (int pass = 0; pass < 2; pass++) {
+        memset(devices, 0, sizeof(devices));
+        count = 2;
+        devices[0].short_addr = 0x0001;
+        memcpy(devices[0].ieee_addr, ieee_a, sizeof(ieee_a));
+        strcpy(devices[0].name, old_names[pass]);
+        devices[1].short_addr = 0x0003;
+        memcpy(devices[1].ieee_addr, ieee_a, sizeof(ieee_a));
+        strcpy(devices[1].name, "Kitchen");
+        assert(device_service_rules_upsert(devices, &count, 3, 0x0003, ieee_a, "Device") ==
+               DEVICE_SERVICE_RULES_RESULT_UPDATED);
+        assert(count == 1);
+        assert(devices[0].short_addr == 0x0003);
+        assert(strcmp(devices[0].name, "Kitchen") == 0);
+    }
 }
 
 static void test_upsert_limit_and_fallback_prefix(void)
@@ -102,6 +208,9 @@ int main(void)
 {
     printf("Running host tests: device_service_rules_host_test\n");
     test_upsert_add_and_update();
+    test_rejoin_with_new_short_addr_keeps_record();
+    test_short_addr_taken_over_by_another_device();
+    test_saved_duplicates_are_merged();
     test_upsert_limit_and_fallback_prefix();
     test_rename_and_find();
     test_delete_compacts_array();

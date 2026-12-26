@@ -388,6 +388,9 @@ static void test_contract_boundaries_control(void)
 
     TEST_ASSERT_EQUAL(ESP_OK, api_parse_control_json("{\"addr\":1,\"ep\":1,\"cmd\":0}", &req));
     TEST_ASSERT_EQUAL(ESP_OK, api_parse_control_json("{\"addr\":65535,\"ep\":240,\"cmd\":1}", &req));
+    TEST_ASSERT_EQUAL(ESP_OK, api_parse_control_json("{\"addr\":1,\"cmd\":1}", &req));
+    TEST_ASSERT_EQUAL_UINT8(0, req.ep);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":1,\"ep\":\"1\",\"cmd\":1}", &req));
 
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":0,\"ep\":1,\"cmd\":1}", &req));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":65536,\"ep\":1,\"cmd\":1}", &req));

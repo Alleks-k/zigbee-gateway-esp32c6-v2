@@ -27,12 +27,14 @@ esp_err_t gateway_zigbee_runtime_lock(gateway_zigbee_runtime_handle_t handle)
 
 static esp_err_t zigbee_runtime_send_on_off(uint16_t short_addr, uint8_t endpoint, uint8_t on_off)
 {
-    esp_err_t ret = gateway_zigbee_runtime_lock(gateway_zigbee_runtime_get_active());
+    gateway_zigbee_runtime_handle_t runtime = gateway_zigbee_runtime_get_active();
+    esp_err_t ret = gateway_zigbee_runtime_lock(runtime);
     if (ret != ESP_OK) {
         return ret;
     }
-    send_on_off_command(short_addr, endpoint, on_off);
-    on_off_read_soon(gateway_zigbee_runtime_get_active(), short_addr, false);
+    send_on_off_command(short_addr, endpoint == ZIGBEE_ENDPOINT_AUTO ? on_off_endpoint(runtime, short_addr) : endpoint,
+                        on_off);
+    on_off_read_soon(runtime, short_addr, false);
     esp_zb_lock_release();
     return ESP_OK;
 }

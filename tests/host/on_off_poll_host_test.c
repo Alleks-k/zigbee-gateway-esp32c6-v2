@@ -12,6 +12,9 @@ typedef struct {
     uint16_t short_addr;
     bool powered;
     uint8_t on;
+    uint8_t endpoint;
+    uint8_t second_endpoint;
+    bool no_descriptors;
     int lost_reads;
     int reads;
 } lamp_t;
@@ -27,6 +30,9 @@ static lamp_t g_lamps[MAX_DEVICES];
 static int g_lamp_count;
 static int g_binds;
 static int g_report_configs;
+static int g_matches;
+static bool g_match_send_fails;
+static uint8_t g_bound_endpoint;
 
 gateway_zigbee_runtime_handle_t gateway_zigbee_runtime_get_active(void)
 {
@@ -60,11 +66,35 @@ void esp_zb_get_long_address(esp_zb_ieee_addr_t addr)
     memset(addr, 9, sizeof(esp_zb_ieee_addr_t));
 }
 
+/* A lamp without this descriptor service answers only to reads. */
+esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp_zb_zdo_match_desc_callback_t cb, void *ctx)
+{
+    assert(param->num_in_clusters == 1 && param->num_out_clusters == 0);
+    assert(param->cluster_list[0] == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF && param->profile_id == ESP_ZB_AF_HA_PROFILE_ID);
+    g_matches++;
+    if (g_match_send_fails) {
+        return ESP_ERR_NO_MEM;
+    }
+    for (int i = 0; i < g_lamp_count; i++) {
+        lamp_t *lamp = &g_lamps[i];
+        if (lamp->short_addr == param->dst_nwk_addr && lamp->powered && !lamp->no_descriptors) {
+            cb(ESP_ZB_ZDP_STATUS_SUCCESS, lamp->short_addr, lamp->endpoint, ctx);
+            if (lamp->second_endpoint) {
+                cb(ESP_ZB_ZDP_STATUS_SUCCESS, lamp->short_addr, lamp->second_endpoint, ctx);
+            }
+            return ESP_OK;
+        }
+    }
+    cb(ESP_ZB_ZDP_STATUS_TIMEOUT, 0xFFFF, 0xFF, ctx);
+    return ESP_OK;
+}
+
 void esp_zb_zdo_device_bind_req(esp_zb_zdo_bind_req_param_t *req, esp_zb_zdo_bind_callback_t cb, void *ctx)
 {
     assert(req->cluster_id == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF);
     assert(req->dst_address_u.addr_long[0] == 9);
     g_binds++;
+    g_bound_endpoint = req->src_endp;
     cb(ESP_ZB_ZDP_STATUS_SUCCESS, ctx);
 }
 
@@ -82,7 +112,7 @@ static void lamp_sends_state(lamp_t *lamp)
         .id = ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID,
         .data = {.type = ESP_ZB_ZCL_ATTR_TYPE_BOOL, .size = 1, .value = &lamp->on},
     };
-    on_off_handle_value(&g_runtime, &src, 1, &attribute);
+    on_off_handle_value(&g_runtime, &src, lamp->endpoint, &attribute);
 }
 
 uint8_t esp_zb_zcl_read_attr_cmd_req(esp_zb_zcl_read_attr_cmd_t *cmd)
@@ -90,7 +120,7 @@ uint8_t esp_zb_zcl_read_attr_cmd_req(esp_zb_zcl_read_attr_cmd_t *cmd)
     assert(cmd->attr_number == 1 && cmd->attr_field[0] == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
     for (int i = 0; i < g_lamp_count; i++) {
         lamp_t *lamp = &g_lamps[i];
-        if (lamp->short_addr != cmd->zcl_basic_cmd.dst_addr_u.addr_short) {
+        if (lamp->short_addr != cmd->zcl_basic_cmd.dst_addr_u.addr_short || lamp->endpoint != cmd->zcl_basic_cmd.dst_endpoint) {
             continue;
         }
         lamp->reads++;
@@ -158,11 +188,13 @@ static void set_up(int lamp_count)
     g_now = 0;
     g_binds = 0;
     g_report_configs = 0;
+    g_matches = 0;
+    g_match_send_fails = false;
     g_lamp_count = lamp_count;
     assert(device_service_create_with_params(&params, &g_runtime.device_service) == GATEWAY_STATUS_OK);
     assert(device_service_init(g_runtime.device_service) == GATEWAY_STATUS_OK);
     for (int i = 0; i < lamp_count; i++) {
-        g_lamps[i] = (lamp_t){.short_addr = (uint16_t)(0x100 + i), .powered = true, .on = 1};
+        g_lamps[i] = (lamp_t){.short_addr = (uint16_t)(0x100 + i), .powered = true, .on = 1, .endpoint = 1};
         add_to_list(i, g_lamps[i].short_addr);
     }
     on_off_poll_start(&g_runtime);
@@ -294,6 +326,58 @@ static void test_devices_that_never_answer_are_asked_rarely(void)
     assert(g_lamps[0].reads - reads <= 13);
 }
 
+static void test_endpoint_is_found(void)
+{
+    set_up(2);
+    g_lamps[0].endpoint = 11;
+    g_lamps[0].second_endpoint = 12;
+    assert(on_off_endpoint(&g_runtime, 0x100) == 1);
+    run_for(10 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 11);
+    assert(on_off_endpoint(&g_runtime, 0x101) == 1);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    assert(g_binds == 2);
+
+    /* Asked once only, and another endpoint of the device does not change the state. */
+    run_for(300 * SECOND);
+    assert(g_matches == 2);
+    lamp_t other = {.short_addr = 0x100, .endpoint = 12, .on = 0};
+    lamp_sends_state(&other);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+
+    /* After a new join the endpoint may be different. */
+    g_lamps[0].endpoint = 5;
+    on_off_read_soon(&g_runtime, 0x100, true);
+    run_for(2 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 5);
+    assert(g_bound_endpoint == 5);
+}
+
+static void test_endpoint_is_asked_again_if_the_device_was_off(void)
+{
+    set_up(1);
+    g_lamps[0].endpoint = 11;
+    g_lamps[0].powered = false;
+    run_for(20 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 1);
+    g_lamps[0].powered = true;
+    run_for(40 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 11);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+}
+
+static void test_endpoint_1_is_tried_if_the_question_fails(void)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        set_up(1);
+        g_lamps[0].no_descriptors = pass == 0;
+        g_match_send_fails = pass == 1;
+        run_for(10 * SECOND);
+        assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+        assert(g_binds == 1 && g_matches == 1);
+    }
+}
+
 int main(void)
 {
     printf("Running host tests: on_off_poll_host_test\n");
@@ -305,6 +389,9 @@ int main(void)
     test_lost_first_read_is_retried_soon();
     test_join_with_new_address_and_a_full_list();
     test_devices_that_never_answer_are_asked_rarely();
+    test_endpoint_is_found();
+    test_endpoint_is_asked_again_if_the_device_was_off();
+    test_endpoint_1_is_tried_if_the_question_fails();
     printf("Host tests passed: on_off_poll_host_test\n");
     return 0;
 }

@@ -12,14 +12,14 @@ static esp_err_t parse_control_root(cJSON *root, api_control_request_t *out)
     cJSON *addr_item = cJSON_GetObjectItem(root, "addr");
     cJSON *ep_item = cJSON_GetObjectItem(root, "ep");
     cJSON *cmd_item = cJSON_GetObjectItem(root, "cmd");
-    if (!cJSON_IsNumber(addr_item) || !cJSON_IsNumber(ep_item) || !cJSON_IsNumber(cmd_item)) {
+    if (!cJSON_IsNumber(addr_item) || !cJSON_IsNumber(cmd_item) || (ep_item && !cJSON_IsNumber(ep_item))) {
         return ESP_ERR_INVALID_ARG;
     }
 
     if (!valid_short_addr(addr_item->valueint)) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (ep_item->valueint <= 0 || ep_item->valueint > 240) {
+    if (ep_item && (ep_item->valueint <= 0 || ep_item->valueint > 240)) {
         return ESP_ERR_INVALID_ARG;
     }
     if (!(cmd_item->valueint == 0 || cmd_item->valueint == 1)) {
@@ -27,7 +27,7 @@ static esp_err_t parse_control_root(cJSON *root, api_control_request_t *out)
     }
 
     out->addr = (uint16_t)addr_item->valueint;
-    out->ep = (uint8_t)ep_item->valueint;
+    out->ep = ep_item ? (uint8_t)ep_item->valueint : 0;
     out->cmd = (uint8_t)cmd_item->valueint;
     return ESP_OK;
 }

@@ -10,7 +10,7 @@
 
 typedef struct {
     uint16_t addr;
-    uint8_t ep;
+    uint8_t ep; /* ZIGBEE_ENDPOINT_AUTO if not given */
     uint8_t cmd;
 } api_control_request_t;
 

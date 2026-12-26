@@ -16,6 +16,7 @@
 
 typedef struct {
     uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
+    uint8_t endpoint;    /* the one with the On/Off server, 0 until found */
     bool responsive;     /* answered an On/Off read since it was last seen joining */
     uint8_t unanswered;
 } on_off_poll_entry_t;
@@ -41,6 +42,8 @@ void refresh_lqi_from_live_event(gateway_zigbee_runtime_handle_t handle, const c
 void on_off_poll_start(gateway_zigbee_runtime_handle_t handle);
 /* Read the state shortly, for example after a command. A device that just joined is set up from scratch. */
 void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, bool joined);
+/* The endpoint to send On/Off commands to. */
+uint8_t on_off_endpoint(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr);
 void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
                          const esp_zb_zcl_attribute_t *attribute);
 /* Give Zigbee priority over Wi-Fi while a joining device exchanges its key. */

@@ -16,6 +16,9 @@ esp_err_t api_wifi_save_handler(httpd_req_t *req);
 esp_err_t api_ap_settings_handler(httpd_req_t *req);
 esp_err_t api_reboot_handler(httpd_req_t *req);
 esp_err_t api_factory_reset_handler(httpd_req_t *req);
+/* Takes the image as the raw request body. Blocks the server until it is written. */
+esp_err_t api_firmware_upload_handler(httpd_req_t *req);
+esp_err_t api_firmware_info_handler(httpd_req_t *req);
 esp_err_t api_health_handler(httpd_req_t *req);
 esp_err_t api_jobs_submit_handler(httpd_req_t *req);
 esp_err_t api_jobs_get_handler(httpd_req_t *req);

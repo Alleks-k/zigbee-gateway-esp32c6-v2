@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "config_service.h"
+#include "firmware_update.h"
 #include "gateway_status_esp.h"
 #include "state_store.h"
 #include "system_service.h"
@@ -13,6 +14,7 @@ struct gateway_wifi_system {
     gateway_state_handle_t gateway_state;
     wifi_service_handle_t wifi_service;
     system_service_handle_t system_service;
+    firmware_update_handle_t firmware;
 };
 
 esp_err_t gateway_wifi_system_create(const gateway_wifi_system_init_params_t *params,
@@ -27,6 +29,11 @@ esp_err_t gateway_wifi_system_create(const gateway_wifi_system_init_params_t *pa
         return ESP_ERR_NO_MEM;
     }
 
+    handle->firmware = firmware_update_create();
+    if (!handle->firmware) {
+        free(handle);
+        return ESP_ERR_NO_MEM;
+    }
     handle->gateway_state = params->gateway_state_handle;
     handle->wifi_service = params->wifi_service_handle;
     handle->system_service = params->system_service_handle;
@@ -36,6 +43,10 @@ esp_err_t gateway_wifi_system_create(const gateway_wifi_system_init_params_t *pa
 
 void gateway_wifi_system_destroy(gateway_wifi_system_handle_t handle)
 {
+    if (!handle) {
+        return;
+    }
+    firmware_update_destroy(handle->firmware);
     free(handle);
 }
 
@@ -100,6 +111,46 @@ esp_err_t gateway_wifi_system_factory_reset_and_reboot(gateway_wifi_system_handl
         return ret;
     }
     return system_service_factory_reset_and_reboot(handle->system_service, reboot_delay_ms);
+}
+
+esp_err_t gateway_wifi_system_get_firmware_info(gateway_wifi_system_handle_t handle, gateway_firmware_info_t *out)
+{
+    if (!handle || !out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    firmware_update_get_info(handle->firmware, out);
+    return ESP_OK;
+}
+
+gateway_firmware_result_t gateway_wifi_system_firmware_begin(gateway_wifi_system_handle_t handle, size_t size)
+{
+    gateway_wifi_state_t wifi = {0};
+    if (gateway_wifi_system_get_wifi_state(handle, &wifi) != ESP_OK || !wifi.sta_connected) {
+        return GATEWAY_FIRMWARE_NEEDS_WIFI;
+    }
+    return firmware_update_begin(handle->firmware, size);
+}
+
+gateway_firmware_result_t gateway_wifi_system_firmware_write(gateway_wifi_system_handle_t handle, const uint8_t *data,
+                                                             size_t len)
+{
+    return firmware_update_write(handle->firmware, data, len);
+}
+
+gateway_firmware_result_t gateway_wifi_system_firmware_finish_and_reboot(gateway_wifi_system_handle_t handle,
+                                                                         uint32_t reboot_delay_ms)
+{
+    gateway_firmware_result_t result = firmware_update_finish(handle->firmware);
+    if (result == GATEWAY_FIRMWARE_OK &&
+        system_service_schedule_reboot(handle->system_service, reboot_delay_ms) != ESP_OK) {
+        system_service_reboot(handle->system_service);
+    }
+    return result;
+}
+
+void gateway_wifi_system_firmware_abort(gateway_wifi_system_handle_t handle)
+{
+    firmware_update_abort(handle->firmware);
 }
 
 esp_err_t gateway_wifi_system_scan(gateway_wifi_system_handle_t handle, wifi_ap_info_t **out_list, size_t *out_count)

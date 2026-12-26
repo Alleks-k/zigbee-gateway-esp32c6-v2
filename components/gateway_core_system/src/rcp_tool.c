@@ -8,6 +8,7 @@
 #if CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP
 #include "esp_rcp_update.h"
 #include "esp_spiffs.h"
+#include "platform/esp_zigbee_platform.h"
 #endif
 
 #if CONFIG_OPENTHREAD_SPINEL_ONLY

@@ -51,6 +51,12 @@ cp components/gateway_net/include/wifi_settings.h.example components/gateway_net
 
 Також у розділі **ESP Zigbee gateway rcp update** можна налаштувати піни для RCP (для зовнішнього модуля) або залишити стандартні для вбудованого радіо.
 
+Для зовнішнього модуля з автооновленням (`CONFIG_ZB_RADIO_SPINEL_UART=y`, `CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP=y`) спершу зберіть його прошивку в тому самому ESP-IDF, інакше збірка шлюзу зупиниться:
+
+```bash
+(cd "$IDF_PATH/examples/openthread/ot_rcp" && idf.py set-target esp32h2 build)
+```
+
 ### 3. Збірка та прошивка
 
 `idfw` бере ESP-IDF з `../esp-idf`, а якщо такої теки немає, то зі змінної `IDF_PATH`:

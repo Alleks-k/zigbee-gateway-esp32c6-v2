@@ -112,7 +112,8 @@ Response reports per-group status in JSON `details`.
 - Two slots (`ota_0`, `ota_1`) and `otadata`; the web page is part of the image.
 - The first start after an update is a trial. `gateway_update_check` keeps the firmware after Wi-Fi, Zigbee and the web
   page have worked for 60 seconds without a break, and returns to the previous one if that has not happened within
-  5 minutes. Any reset during the trial also returns to the previous firmware.
+  5 minutes. Zigbee counts as working when the network is restored or formed and the Zigbee task responds. If the check
+  itself hangs, a hardware timer resets the gateway after 7 minutes. Any reset during the trial also returns to the previous firmware.
 - The previous firmware must be able to read what the new one leaves in NVS. It refuses to start when the stored schema
   version is newer than its own, so ship support for a new schema one release before the migration to it.
 

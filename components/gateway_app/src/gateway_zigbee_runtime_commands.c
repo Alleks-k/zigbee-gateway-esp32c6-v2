@@ -25,6 +25,15 @@ esp_err_t gateway_zigbee_runtime_lock(gateway_zigbee_runtime_handle_t handle)
     return esp_zb_lock_acquire(pdMS_TO_TICKS(2000)) ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
+bool gateway_zigbee_runtime_network_works(gateway_zigbee_runtime_handle_t handle)
+{
+    if (!handle || !atomic_load(&handle->network_up) || gateway_zigbee_runtime_lock(handle) != ESP_OK) {
+        return false;
+    }
+    esp_zb_lock_release();
+    return true;
+}
+
 static esp_err_t zigbee_runtime_send_on_off(uint16_t short_addr, uint8_t endpoint, uint8_t on_off)
 {
     gateway_zigbee_runtime_handle_t runtime = gateway_zigbee_runtime_get_active();

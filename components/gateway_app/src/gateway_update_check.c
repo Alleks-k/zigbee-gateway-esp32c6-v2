@@ -1,7 +1,9 @@
 #include "gateway_update_check.h"
 
+#include "driver/gptimer.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -15,11 +17,13 @@
 
 #define CHECK_PERIOD_MS 10000
 #define PAGE_TIMEOUT_S 5
-/* Above every task that could spin, below Wi-Fi and TCP/IP being starved for long: each step takes milliseconds. */
+/* Above most tasks, so that a busy one does not delay the check. The hard deadline covers the rest. */
 #define CHECK_TASK_PRIORITY 15
 
 static const char *TAG = "UPDATE_CHECK";
 static _Atomic(gateway_state_handle_t) s_gateway_state;
+static _Atomic(gateway_zigbee_runtime_handle_t) s_zigbee_runtime;
+static gptimer_handle_t s_hard_deadline;
 
 static bool wait_connected(int sock)
 {
@@ -75,9 +79,8 @@ static bool gateway_works(void)
         return false;
     }
     gateway_wifi_state_t wifi = {0};
-    gateway_network_state_t network = {0};
     bool wifi_ok = gateway_state_get_wifi(state, &wifi) == GATEWAY_STATUS_OK && wifi.sta_connected;
-    bool zigbee_ok = gateway_state_get_network(state, &network) == GATEWAY_STATUS_OK && network.zigbee_started;
+    bool zigbee_ok = gateway_zigbee_runtime_network_works(atomic_load(&s_zigbee_runtime));
     bool page_ok = wifi_ok && zigbee_ok && web_server_answers();
     if (!page_ok) {
         ESP_LOGW(TAG, "New firmware is not working yet: Wi-Fi %d, Zigbee %d, page %d", wifi_ok, zigbee_ok, page_ok);
@@ -85,13 +88,51 @@ static bool gateway_works(void)
     return page_ok;
 }
 
+/*
+ * The check and everything it calls can hang, and a busy task can starve it, so the last resort is an interrupt. The
+ * reset itself returns to the previous firmware.
+ */
+static bool hard_deadline_reached(gptimer_handle_t timer, const gptimer_alarm_event_data_t *event, void *arg)
+{
+    (void)timer;
+    (void)event;
+    (void)arg;
+    esp_system_abort("New firmware is stuck: returning to the previous one");
+    return false;
+}
+
+static esp_err_t start_hard_deadline(void)
+{
+    const gptimer_config_t config = {
+        .clk_src = GPTIMER_CLK_SRC_DEFAULT,
+        .direction = GPTIMER_COUNT_UP,
+        .resolution_hz = 1000000,
+    };
+    const gptimer_event_callbacks_t callbacks = {.on_alarm = hard_deadline_reached};
+    const gptimer_alarm_config_t alarm = {.alarm_count = GATEWAY_UPDATE_HARD_DEADLINE_MS * 1000};
+    esp_err_t err = gptimer_new_timer(&config, &s_hard_deadline);
+    if (err == ESP_OK) {
+        err = gptimer_register_event_callbacks(s_hard_deadline, &callbacks, NULL);
+    }
+    if (err == ESP_OK) {
+        err = gptimer_set_alarm_action(s_hard_deadline, &alarm);
+    }
+    if (err == ESP_OK) {
+        err = gptimer_enable(s_hard_deadline);
+    }
+    return err == ESP_OK ? gptimer_start(s_hard_deadline) : err;
+}
+
 static void keep_firmware(void)
 {
+    (void)gptimer_stop(s_hard_deadline);
+    (void)gptimer_disable(s_hard_deadline);
+    (void)gptimer_del_timer(s_hard_deadline);
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to confirm the new firmware: %s", esp_err_to_name(err));
     } else {
-        ESP_LOGI(TAG, "New firmware works and is kept");
+        ESP_LOGI(TAG, "New firmware is kept");
     }
 }
 
@@ -116,20 +157,31 @@ static void update_check_task(void *arg)
     vTaskDelete(NULL);
 }
 
-esp_err_t gateway_update_check_start(void)
+bool gateway_update_check_on_trial(void)
 {
     esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
-        state != ESP_OTA_IMG_PENDING_VERIFY) {
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
+esp_err_t gateway_update_check_start(void)
+{
+    if (!gateway_update_check_on_trial()) {
         return ESP_OK;
     }
     ESP_LOGW(TAG, "First start of a new firmware: it is kept only if it works");
+    esp_err_t err = start_hard_deadline();
+    if (err != ESP_OK) {
+        return err;
+    }
     return xTaskCreate(update_check_task, "update_check", 4096, NULL, CHECK_TASK_PRIORITY, NULL) == pdPASS
                ? ESP_OK
                : ESP_ERR_NO_MEM;
 }
 
-void gateway_update_check_set_state(gateway_state_handle_t gateway_state)
+void gateway_update_check_set_sources(gateway_state_handle_t gateway_state,
+                                      gateway_zigbee_runtime_handle_t zigbee_runtime)
 {
+    atomic_store(&s_zigbee_runtime, zigbee_runtime);
     atomic_store(&s_gateway_state, gateway_state);
 }

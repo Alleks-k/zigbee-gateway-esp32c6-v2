@@ -8,6 +8,9 @@
 /* After this long since start, a firmware that is not working at the moment is given up. */
 #define GATEWAY_UPDATE_DEADLINE_MS (5LL * 60 * 1000)
 
+/* Longer than the rules above can take. Past it the check itself is stuck, and a reset ends the trial. */
+#define GATEWAY_UPDATE_HARD_DEADLINE_MS (7LL * 60 * 1000)
+
 typedef enum {
     GATEWAY_UPDATE_WAIT = 0,
     GATEWAY_UPDATE_KEEP,

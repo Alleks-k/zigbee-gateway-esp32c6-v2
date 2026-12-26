@@ -115,10 +115,11 @@ static void gateway_app_wait_for_fallback_ap_stop(gateway_state_handle_t gateway
 /*
  * A reset over USB-Serial/JTAG (flashing, opening the port) while Zigbee is running leaves the shared radio unable to
  * receive Wi-Fi. A software restart resets the radio as well. The next boot reports ESP_RST_SW, so this cannot loop.
+ * A firmware on trial must not restart: that would discard it unchecked.
  */
 static void gateway_app_recover_radio_after_usb_reset(void)
 {
-    if (esp_reset_reason() == ESP_RST_USB) {
+    if (esp_reset_reason() == ESP_RST_USB && !gateway_update_check_on_trial()) {
         ESP_LOGW(TAG, "Restarting once more: the radio may not work after a reset over USB");
         esp_restart();
     }
@@ -139,7 +140,7 @@ void gateway_app_start(void)
     gateway_app_runtime_destroy(&s_runtime_handles);
     ESP_ERROR_CHECK(gateway_app_runtime_create(&s_runtime_handles));
     gateway_state_set_now_ms_provider(s_runtime_handles.gateway_state, gateway_app_now_ms_provider);
-    gateway_update_check_set_state(s_runtime_handles.gateway_state);
+    gateway_update_check_set_sources(s_runtime_handles.gateway_state, s_runtime_handles.zigbee_runtime);
     ESP_ERROR_CHECK(gateway_app_attach_device_events(s_runtime_handles.device_service));
 
     esp_err_t button_ret = gateway_recovery_button_start();

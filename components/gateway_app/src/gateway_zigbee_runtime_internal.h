@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -42,6 +43,7 @@ struct gateway_zigbee_runtime {
     int64_t question_until_us[MAX_OPEN_QUESTIONS]; /* the stack may keep the question until then; past: free */
     bool on_off_poll_running;
     bool network_open; /* new devices may join */
+    atomic_bool network_up; /* restored or formed; the stack alone being started is not enough */
 };
 
 gateway_zigbee_runtime_handle_t gateway_zigbee_runtime_get_active(void);

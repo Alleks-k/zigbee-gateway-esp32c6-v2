@@ -132,6 +132,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
     case ESP_ZB_BDB_SIGNAL_DEVICE_REBOOT:
         if (err_status == ESP_OK) {
             bool factory_new = esp_zb_bdb_is_factory_new();
+            atomic_store(&runtime->network_up, !factory_new);
             ESP_LOGI(TAG, "Device started up. Factory new: %d", factory_new);
             gateway_state_publish(runtime, true, factory_new);
             on_off_poll_start(runtime);
@@ -141,6 +142,8 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
                 esp_zb_bdb_open_network(180);
             }
         } else {
+            atomic_store(&runtime->network_up, false);
+            ESP_LOGW(TAG, "Network not restored: %s", esp_err_to_name(err_status));
             esp_zb_scheduler_alarm((esp_zb_callback_t)bdb_start_top_level_commissioning_cb, ESP_ZB_BDB_MODE_INITIALIZATION,
                                    1000);
         }
@@ -148,12 +151,15 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
 
     case ESP_ZB_BDB_SIGNAL_FORMATION:
         if (err_status == ESP_OK) {
+            atomic_store(&runtime->network_up, true);
             uint16_t pan_id = esp_zb_get_pan_id();
             uint8_t channel = esp_zb_get_current_channel();
             gateway_state_publish(runtime, true, esp_zb_bdb_is_factory_new());
             ESP_LOGI(TAG, "Formed network: PAN 0x%04hx, CH %d", pan_id, channel);
             esp_zb_bdb_start_top_level_commissioning(ESP_ZB_BDB_MODE_NETWORK_STEERING);
         } else {
+            atomic_store(&runtime->network_up, false);
+            ESP_LOGW(TAG, "Network not formed: %s", esp_err_to_name(err_status));
             esp_zb_scheduler_alarm((esp_zb_callback_t)bdb_start_top_level_commissioning_cb, ESP_ZB_BDB_MODE_NETWORK_FORMATION,
                                    1000);
         }

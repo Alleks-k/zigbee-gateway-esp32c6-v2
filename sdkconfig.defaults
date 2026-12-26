@@ -57,3 +57,5 @@ CONFIG_PIN_TO_RCP_RX=18
 # end of ESP Zigbee gateway rcp update
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
+# The Wi-Fi reconnect timer may start the fallback access point from the esp_timer task.
+CONFIG_ESP_TIMER_TASK_STACK_SIZE=4608

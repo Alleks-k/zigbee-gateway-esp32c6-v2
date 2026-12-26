@@ -124,6 +124,9 @@ esp_err_t wifi_init_sta_and_wait(wifi_runtime_ctx_t *ctx)
     ret = wifi_start_fallback_ap(ctx);
 #endif
     wifi_state_store_update(ctx);
+    if (ret != ESP_OK) {
+        wifi_sta_keep_trying(ctx);
+    }
     return (ret == ESP_OK) ? ESP_OK : ESP_FAIL;
 }
 

@@ -6,6 +6,7 @@ idf_component_register(
         "src/gateway_zigbee_runtime_bootstrap.c"
         "src/gateway_zigbee_runtime_signals.c"
         "src/gateway_zigbee_runtime_on_off.c"
+        "src/gateway_zigbee_runtime_join_radio.c"
         "src/gateway_zigbee_runtime_commands.c"
     INCLUDE_DIRS
         "include"
@@ -28,6 +29,7 @@ idf_component_register(
     PRIV_REQUIRES
         esp_timer
         esp_coex
+        ieee802154
         vfs
         esp_driver_gpio
         esp_driver_usb_serial_jtag

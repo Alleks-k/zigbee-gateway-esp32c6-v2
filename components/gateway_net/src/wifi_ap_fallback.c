@@ -10,6 +10,13 @@
 
 static const char *TAG = "wifi_init";
 
+static void warn_if_failed(esp_err_t ret, const char *what)
+{
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "Fallback AP: failed to set %s: %s", what, esp_err_to_name(ret));
+    }
+}
+
 esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
 {
     if (!ctx->ap_netif_created) {
@@ -64,12 +71,12 @@ esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
         ESP_LOGE(TAG, "Failed to start fallback AP: %s", esp_err_to_name(start_ret));
         return start_ret;
     }
-    ESP_RETURN_ON_ERROR(esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N),
-                        TAG, "Failed to set AP protocol");
-    ESP_RETURN_ON_ERROR(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20),
-                        TAG, "Failed to set AP bandwidth");
+    /* The access point is up and usable: an error here must not count as a failed start. */
+    warn_if_failed(esp_wifi_set_protocol(WIFI_IF_AP, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N),
+                   "protocol");
+    warn_if_failed(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20), "bandwidth");
     if (WIFI_AP_FALLBACK_DISABLE_POWER_SAVE) {
-        ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "Failed to disable Wi-Fi power save");
+        warn_if_failed(esp_wifi_set_ps(WIFI_PS_NONE), "power save");
     }
     wifi_state_store_update(ctx);
 

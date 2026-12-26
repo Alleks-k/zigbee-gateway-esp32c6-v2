@@ -31,6 +31,10 @@ typedef struct wifi_runtime_ctx {
     bool has_credentials;
     /* Set once the boot-time connection attempt is over; from then on the reconnect timer owns retries. */
     bool initial_connect_done;
+    /* False until the driver has accepted the station settings. */
+    bool sta_configured;
+    /* Neither the station nor the fallback AP started at boot; the reconnect timer starts the driver. */
+    bool driver_start_failed;
     esp_timer_handle_t reconnect_timer;
     uint32_t reconnect_attempt;
     uint32_t reconnect_skips;

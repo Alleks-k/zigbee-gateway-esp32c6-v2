@@ -1305,9 +1305,18 @@ function saveWifiSettings() {
         return;
     }
 
-    // Валідація на стороні клієнта (синхронізовано з backend)
-    if (password.length < 8 || password.length > 64) {
+    // Валідація на стороні клієнта (синхронізовано з backend): довжина рахується в байтах UTF-8
+    const byteLength = (text) => new TextEncoder().encode(text).length;
+    if (byteLength(ssid) > 32) {
+        showToast("Назва мережі задовга.");
+        return;
+    }
+    if (byteLength(password) < 8 || byteLength(password) > 64) {
         showToast("Пароль повинен бути від 8 до 64 символів.");
+        return;
+    }
+    if (byteLength(password) === 64 && !/^[0-9a-f]+$/i.test(password)) {
+        showToast("Пароль із 64 символів може містити лише цифри та літери A–F.");
         return;
     }
 
@@ -1326,7 +1335,7 @@ function saveWifiSettings() {
     })
     .catch(err => {
         console.error(err);
-        showToast("Помилка з'єднання з сервером");
+        showToast(err.message || "Помилка з'єднання з сервером");
     });
 }
 

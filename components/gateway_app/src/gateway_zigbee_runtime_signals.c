@@ -164,6 +164,42 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
         break;
     }
 
+    case ESP_ZB_ZDO_SIGNAL_DEVICE_UPDATE: {
+        const esp_zb_zdo_signal_device_update_params_t *params =
+            (const esp_zb_zdo_signal_device_update_params_t *)esp_zb_app_signal_get_params(p_sg_p);
+        ESP_LOGI(TAG, "Device 0x%04hx updated: status %u", params->short_addr, params->status);
+        /* A rejoin with an existing key has no exchange, and nothing would report its end. */
+        if (params->status == ESP_ZB_ZDO_STANDARD_DEV_UNSECURED_JOIN) {
+            join_radio_exchange_started(params->short_addr);
+        } else if (params->status == ESP_ZB_ZDO_STANDARD_DEV_LEFT) {
+            join_radio_exchange_ended(params->short_addr);
+        }
+        break;
+    }
+
+    case ESP_ZB_ZDO_SIGNAL_DEVICE_AUTHORIZED: {
+        const esp_zb_zdo_signal_device_authorized_params_t *params =
+            (const esp_zb_zdo_signal_device_authorized_params_t *)esp_zb_app_signal_get_params(p_sg_p);
+        join_radio_exchange_ended(params->short_addr);
+        if (params->authorization_status == 0) {
+            ESP_LOGI(TAG, "Device 0x%04hx authorized", params->short_addr);
+        } else {
+            /* The stack removes such a device from the network. */
+            ESP_LOGW(TAG, "Device 0x%04hx not authorized: type %u, status %u", params->short_addr,
+                     params->authorization_type, params->authorization_status);
+        }
+        break;
+    }
+
+    case ESP_ZB_ZDO_SIGNAL_LEAVE_INDICATION: {
+        const esp_zb_zdo_signal_leave_indication_params_t *params =
+            (const esp_zb_zdo_signal_leave_indication_params_t *)esp_zb_app_signal_get_params(p_sg_p);
+        /* For a device connected directly to the gateway, this is the only signal that it left. */
+        join_radio_exchange_ended(params->short_addr);
+        ESP_LOGI(TAG, "Device 0x%04hx left the network", params->short_addr);
+        break;
+    }
+
     default:
         ESP_LOGI(TAG, "ZDO signal: 0x%x, status: %s", sig_type, esp_err_to_name(err_status));
         break;

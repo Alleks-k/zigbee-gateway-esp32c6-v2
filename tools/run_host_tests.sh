@@ -12,6 +12,7 @@ cc -std=c11 -Wall -Wextra -Werror \
     -I"${ROOT_DIR}/components/gateway_core_persistence_adapter/include" \
     -I"${ROOT_DIR}/components/gateway_core_storage/include" \
     -I"${ROOT_DIR}/components/gateway_shared_config/include" \
+    -I"${ROOT_DIR}/components/gateway_net/include" \
     "${ROOT_DIR}/tests/host/core_config_service_host_test.c" \
     "${ROOT_DIR}/components/gateway_core_persistence_adapter/src/gateway_persistence_adapter.c" \
     "${ROOT_DIR}/components/gateway_core/src/config_service.c" \

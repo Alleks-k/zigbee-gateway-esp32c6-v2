@@ -6,7 +6,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -151,14 +150,6 @@ void gateway_app_start(void)
                  "Wi-Fi STA connection failed (%s). Continuing without network.",
                  esp_err_to_name(wifi_ret));
     }
-
-    esp_vfs_spiffs_conf_t www_conf = {
-        .base_path = "/www",
-        .partition_label = "www",
-        .max_files = 5,
-        .format_if_mount_failed = true,
-    };
-    ESP_ERROR_CHECK(esp_vfs_spiffs_register(&www_conf));
 
     start_web_server(s_runtime_handles.ws_manager, s_runtime_handles.api_usecases);
 

@@ -576,7 +576,7 @@
           <li><code>gateway_web_api</code>: handlers/contracts/usecases/error/json mapper</li>
           <li><code>gateway_web_ws</code>: <code>ws_manager</code></li>
           <li><code>gateway_web_static</code>: <code>http_static</code> + <code>mdns_service</code></li>
-          <li>Фронт: <code>main/web/www/*</code> (SPIFFS)</li>
+          <li>Фронт: <code>main/web/www/*</code> (embedded in the firmware)</li>
         </ul>
       </section>
 
@@ -597,7 +597,7 @@
           <li>NVS namespaces: Wi-Fi settings, devices, schema version</li>
           <li><code>settings_manager</code> - owner міграцій формату</li>
           <li><code>device_manager</code> - збереження девайсів</li>
-          <li>SPIFFS partition <code>www</code> - frontend assets</li>
+          <li>Firmware image - embedded frontend assets</li>
         </ul>
       </section>
     </div>
@@ -634,8 +634,8 @@
 
         <div class="flow" data-flow-type="api" data-critical="boot,startup" data-links="main,gateway_web,storage">
           <strong>5) Static frontend delivery</strong><br />
-          HTTP GET / -> http_static (SPIFFS chunked, cache headers) -> browser
-          <div class="path">main/web/www -> SPIFFS partition "www" -> gateway_web</div>
+          HTTP GET / -> http_static (embedded file, cache headers) -> browser
+          <div class="path">main/web/www -> firmware image -> gateway_web_static</div>
         </div>
 
         <div class="flow" data-flow-type="network" data-critical="error,startup" data-links="gateway_net,gateway_web,main">
@@ -660,7 +660,7 @@
                                                   +--> [ settings_manager ] --> NVS
                                                   +--> [ device_manager   ] --> NVS
 
-[ main ]: bootstraps runtime, starts components, mounts SPIFFS(www), runs app flow
+[ main ]: bootstraps runtime, starts components, runs app flow
 [ main/tests ]: E2E integration tests only
 [ components/*/test ]: module-scoped self tests</pre>
 

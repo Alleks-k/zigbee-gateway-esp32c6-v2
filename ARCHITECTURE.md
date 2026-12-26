@@ -65,7 +65,7 @@
 - `components/gateway_web_ws`
   - WebSocket session lifecycle and broadcasts (`devices_delta`, `health_state`, `lqi_update`).
 - `components/gateway_web_static`
-  - Static asset serving for `main/web/www/*`.
+  - Static asset serving for `main/web/www/*`, embedded in the firmware image.
 
 ## Layering Rules
 

@@ -13,7 +13,6 @@ idf_component_register(
     REQUIRES
         esp-zigbee-lib
         nvs_flash
-        spiffs
         gateway_core
         gateway_core_facade
         gateway_core_events

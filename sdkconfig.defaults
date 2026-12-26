@@ -13,7 +13,7 @@ CONFIG_PARTITION_TABLE_MD5=y
 #
 # Serial flasher config
 #
-# The coordinator targets 16 MB boards; partitions.csv needs 9.1 MB.
+# The coordinator targets 16 MB boards; partitions.csv needs 9.2 MB.
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 # end of Serial flasher config
 
@@ -59,3 +59,7 @@ CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # The Wi-Fi reconnect timer may start the fallback access point from the esp_timer task.
 CONFIG_ESP_TIMER_TASK_STACK_SIZE=4608
+# A new firmware runs once on trial; a reset before it is confirmed starts the previous one.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The web server may take 10; the check of a new firmware needs one more to reach the page.
+CONFIG_LWIP_MAX_SOCKETS=12

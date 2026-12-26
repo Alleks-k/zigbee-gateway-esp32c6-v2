@@ -69,7 +69,7 @@ async function run() {
             const lines = Array.from(document.querySelectorAll("#results li"), (li) => li.textContent || "");
             return lines.some((line) => line.startsWith("FAIL:")) ||
                    lines.some((line) => line.includes("All browser e2e contracts passed"));
-        }, { timeout: 30000 });
+        }, { timeout: 60000 });
 
         const results = await page.evaluate(() => Array.from(
             document.querySelectorAll("#results li"),

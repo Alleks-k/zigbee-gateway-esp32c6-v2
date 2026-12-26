@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "gateway_firmware_types.h"
 #include "gateway_runtime_types.h"
 
 typedef enum {
@@ -55,6 +56,15 @@ esp_err_t gateway_wifi_system_save_credentials(gateway_wifi_system_handle_t hand
 esp_err_t gateway_wifi_system_get_ap_password(char *out, size_t out_size);
 esp_err_t gateway_wifi_system_schedule_reboot(gateway_wifi_system_handle_t handle, uint32_t delay_ms);
 esp_err_t gateway_wifi_system_factory_reset_and_reboot(gateway_wifi_system_handle_t handle, uint32_t reboot_delay_ms);
+
+esp_err_t gateway_wifi_system_get_firmware_info(gateway_wifi_system_handle_t handle, gateway_firmware_info_t *out);
+/* See firmware_update.h. Only from the HTTP server task. */
+gateway_firmware_result_t gateway_wifi_system_firmware_begin(gateway_wifi_system_handle_t handle, size_t size);
+gateway_firmware_result_t gateway_wifi_system_firmware_write(gateway_wifi_system_handle_t handle, const uint8_t *data,
+                                                             size_t len);
+gateway_firmware_result_t gateway_wifi_system_firmware_finish_and_reboot(gateway_wifi_system_handle_t handle,
+                                                                         uint32_t reboot_delay_ms);
+void gateway_wifi_system_firmware_abort(gateway_wifi_system_handle_t handle);
 
 esp_err_t gateway_wifi_system_scan(gateway_wifi_system_handle_t handle, wifi_ap_info_t **out_list, size_t *out_count);
 void gateway_wifi_system_scan_free(gateway_wifi_system_handle_t handle, wifi_ap_info_t *list);

@@ -8,7 +8,7 @@
 ## 1. Build / Flash
 
 - [ ] `idf.py fullclean build` завершується без помилок.
-- [ ] Прошивка і `www`-розділ успішно залиті.
+- [ ] Прошивку успішно залито (вебсторінка входить до неї).
 - [ ] Девайс завантажився без panic/reboot loop.
 
 ## 2. Boot Logs
@@ -52,7 +52,15 @@
 - [ ] Сторінка доступна по `http://192.168.4.1/`.
 - [ ] Wi-Fi scan у fallback режимі працює.
 
-## 7. Component Wiring (post-split)
+## 7. Оновлення прошивки
+
+- [ ] Оновлення з картки System проходить, версія на сторінці змінюється.
+- [ ] Приблизно за хвилину сторінка повідомляє, що нова прошивка працює.
+- [ ] Після вимкнення живлення під час перевірки повертається попередня прошивка, і сторінка про це повідомляє.
+- [ ] Сторонній файл відхиляється з поясненням.
+- [ ] Після оновлення збереглися Wi-Fi, пароль, список пристроїв і керування ними.
+
+## 8. Component Wiring (post-split)
 
 ### gateway_core facade
 - [ ] API, які очікують `gateway_core`, працюють без зміни include-контракту.
@@ -72,14 +80,14 @@
 - [ ] `gateway_web_ws`: broadcast працює без регресу.
 - [ ] `gateway_web_static`: static assets + mDNS працюють.
 
-## 8. Regression Guards
+## 9. Regression Guards
 
 - [ ] `GET /api/v1/health` не ламається на великому `errors[]`.
 - [ ] `http_success_send_data_json()` не обрізає нормальні payload.
 - [ ] `jobs/{id}` має ліміти `result_json` по типах job.
 - [ ] Немає регресу legacy alias маршрутів (`/api/*`) якщо вони ще використовуються.
 
-## 9. Minimal Curl Set
+## 10. Minimal Curl Set
 
 ```bash
 # Спершу увійдіть: без сесії API відповідає 401. На новій або скинутій платі пароль треба задати на сторінці.
@@ -95,7 +103,7 @@ curl -sS -b zgw.cookie -X POST http://zigbee-gw2.local/api/v1/jobs -H "Content-T
 curl -sS -b zgw.cookie http://zigbee-gw2.local/api/v1/jobs/<job_id>
 ```
 
-## 10. Sign-off
+## 11. Sign-off
 
 - [ ] Smoke пройдено на desktop браузері.
 - [ ] Smoke пройдено на mobile клієнті.

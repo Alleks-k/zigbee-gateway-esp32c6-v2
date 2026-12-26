@@ -84,6 +84,7 @@
     };
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
+    const firmware = { version: 'v1 (0abcdef0)', on_trial: false, returned: false, returned_from_version: '' };
     const auth = { configured: false, authenticated: false, password: '', rejectNext: false };
     function authRoute(action, options, jsonResponse) {
         const body = options.body ? JSON.parse(options.body) : {};
@@ -130,6 +131,9 @@
         if (!auth.authenticated || auth.rejectNext) {
             auth.rejectNext = false;
             return jsonResponse({ status: 'error', error: { code: 'unauthorized', message: 'Sign in required' } }, 401);
+        }
+        if (path.endsWith('/api/v1/firmware') && method === 'GET') {
+            return jsonResponse({ status: 'ok', data: { ...firmware } });
         }
         if (path.endsWith('/api/v1/settings/ap') && method === 'GET') {
             return jsonResponse({ status: 'ok', data: { password: 'abcd-<b>-6789' } });
@@ -226,6 +230,155 @@
         byId('showApPasswordBtn').click();
         await waitFor(() => byId('apPassword').textContent === 'abcd-<b>-6789', 2000, 'access point password');
         addResult(true, 'access point password is shown on request');
+
+        const firmwareState = () => byId('firmwareState').textContent;
+        addResult(byId('firmwareVersion').textContent === 'Версія: v1 (0abcdef0)', 'running firmware version is shown');
+        const uploads = [];
+        class MockUpload {
+            constructor() { this.upload = {}; this.headers = {}; }
+            open(method, url) { this.target = `${method} ${url}`; }
+            setRequestHeader(name, value) { this.headers[name] = value; }
+            send(body) { this.body = body; uploads.push(this); }
+            finish(status, code) {
+                this.status = status;
+                this.responseText = status === 200 ? '{"status":"ok"}' : JSON.stringify({ status: 'error', error: { code } });
+                this.onload();
+            }
+        }
+        const originalXhr = window.XMLHttpRequest;
+        const originalConfirm = window.confirm;
+        let reloads = 0;
+        let confirmed = false;
+        window.XMLHttpRequest = MockUpload;
+        window.confirm = () => confirmed;
+        window.reloadPage = () => { reloads++; };
+
+        byId('firmwareBtn').click();
+        await sleep(20);
+        addResult(uploads.length === 0 && byId('toast').textContent.includes('виберіть файл'), 'update without a file asks for one');
+        const huge = new DataTransfer();
+        huge.items.add(new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'huge.bin'));
+        byId('firmwareFile').files = huge.files;
+        window.confirm = () => true;
+        byId('firmwareBtn').click();
+        await sleep(20);
+        window.confirm = () => confirmed;
+        addResult(uploads.length === 0 && firmwareState().includes('завеликий'), 'an oversized file is not sent');
+        const files = new DataTransfer();
+        files.items.add(new File(['firmware'], 'esp_zigbee_gateway.bin'));
+        byId('firmwareFile').files = files.files;
+        byId('firmwareBtn').click();
+        await sleep(20);
+        addResult(uploads.length === 0, 'update starts only after confirmation');
+
+        confirmed = true;
+        byId('firmwareBtn').click();
+        await waitFor(() => uploads.length === 1, 1000, 'firmware upload');
+        addResult(uploads[0].target === 'POST /api/v1/firmware' && uploads[0].body.name === 'esp_zigbee_gateway.bin' &&
+            uploads[0].headers['Content-Type'] === 'application/octet-stream', 'firmware is sent as the raw body');
+        uploads[0].upload.onprogress({ lengthComputable: true, loaded: 1, total: 4 });
+        addResult(byId('firmwareProgress').value === 25 && byId('firmwareBtn').disabled, 'upload progress is shown');
+        uploads[0].finish(400, 'firmware_wrong_image');
+        await waitFor(() => firmwareState().includes('не прошивка цього шлюзу'), 1000, 'wrong image text');
+        addResult(!byId('firmwareBtn').disabled && byId('firmwareProgress').style.display === 'none' && reloads === 0,
+            'a refused file is explained and can be replaced');
+
+        byId('firmwareBtn').click();
+        await waitFor(() => uploads.length === 2, 1000, 'second upload');
+        uploads[1].onerror();
+        await waitFor(() => firmwareState().includes('перервався'), 1000, 'lost connection text');
+        addResult(!byId('firmwareBtn').disabled, 'a lost upload can be repeated');
+
+        byId('firmwareBtn').click();
+        await waitFor(() => uploads.length === 3, 1000, 'third upload');
+        uploads[2].finish(200);
+        await waitFor(() => firmwareState().includes('перезапускається'), 1000, 'restart text');
+        await sleep(2300);
+        addResult(reloads === 0, 'the page waits while the old firmware still answers');
+        const beforeOutage = window.fetch;
+        let outagePolls = 0;
+        window.fetch = async () => { outagePolls++; throw new TypeError('Failed to fetch'); };
+        await waitFor(() => outagePolls > 0, 4000, 'poll during the outage');
+        await sleep(50);
+        addResult(reloads === 0, 'the page waits while the gateway is down');
+        window.fetch = beforeOutage;
+        await waitFor(() => reloads === 1, 4000, 'reload after restart');
+        addResult(true, 'the page reloads after the gateway restarts');
+        byId('firmwareBtn').click();
+        await waitFor(() => uploads.length === 4, 1000, 'fourth upload');
+        uploads[3].finish(200);
+        firmware.on_trial = true; // restarted, and another tab has already signed in
+        await waitFor(() => reloads === 2, 4000, 'reload with a session from another tab');
+        addResult(true, 'signing in from another tab does not leave the page waiting');
+
+        await window.fetchFirmwareInfo();
+        addResult(firmwareState().includes('перевіряється') && byId('firmwareBtn').disabled, 'a firmware on trial is announced');
+        firmware.on_trial = false;
+        await waitFor(() => firmwareState().includes('нова прошивка працює'), 7000, 'confirmation without any action');
+        addResult(!byId('firmwareBtn').disabled, 'a confirmed firmware is announced');
+
+        firmware.on_trial = true;
+        await window.fetchFirmwareInfo();
+        auth.rejectNext = true;
+        await window.fetchFirmwareInfo();
+        addResult(reloads === 2, 'a 401 during the trial does not reload a page where a password may be typed');
+        firmware.on_trial = false;
+        firmware.returned = true;
+        firmware.returned_from_version = '<b>v2</b>';
+        await window.fetchFirmwareInfo();
+        addResult(firmwareState().includes('Прошивка <b>v2</b> не запрацювала'), 'a failed update is announced right after the trial');
+        firmware.returned = false;
+
+        const firmwareVersionBefore = firmware.version;
+        firmware.version = 'v2 (11111111)';
+        MockWebSocket.instances[0].onopen(); // reconnected after a restart
+        await waitFor(() => reloads === 3, 1000, 'reload after a version change');
+        addResult(true, 'an open page reloads when the gateway runs another firmware');
+        firmware.version = firmwareVersionBefore;
+
+        const beforeFailure = window.fetch;
+        let infoCalls = 0;
+        window.fetch = async (url, options) => {
+            if (String(url).endsWith('/firmware') && ++infoCalls === 1) throw new TypeError('Failed to fetch');
+            return beforeFailure(url, options);
+        };
+        await window.fetchFirmwareInfo();
+        await waitFor(() => infoCalls === 2, 7000, 'second info request');
+        window.fetch = beforeFailure;
+        addResult(true, 'a failed firmware request is repeated');
+
+        const changed = new File(['x'], 'esp_zigbee_gateway.bin');
+        changed.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('changed', 'NotReadableError')) });
+        await window.updateFirmware(changed);
+        await window.fetchFirmwareInfo();
+        addResult(uploads.length === 4 && firmwareState().includes('Файл змінився') && byId('firmwareFile').files.length === 0,
+            'a file rebuilt after it was chosen is explained, and the text stays');
+
+        firmware.returned = true;
+        await window.fetchFirmwareInfo();
+        addResult(firmwareState().includes('Файл змінився'), 'an older rollback does not hide why the new file was refused');
+        firmware.returned = false;
+
+        const beforeSignIn = uploads.length;
+        const expired = window.updateFirmware(new File(['x'], 'esp_zigbee_gateway.bin'));
+        await waitFor(() => uploads.length === beforeSignIn + 1, 1000, 'upload with an expired session');
+        auth.authenticated = false;
+        uploads[beforeSignIn].finish(401, 'unauthorized');
+        await expired;
+        await waitFor(overlayShown, 2000, 'login form after a refused upload');
+        const reloadsBefore = reloads;
+        submitAuthForm('second password');
+        await waitFor(() => !overlayShown(), 2000, 'login after a refused upload');
+        addResult(firmwareState().includes('Увійдіть') && reloads === reloadsBefore, 'an expired session asks to sign in and keeps the reason');
+
+        const request = new originalXhr();
+        request.open('GET', 'index.html', false);
+        request.send();
+        const realPage = new DOMParser().parseFromString(request.responseText, 'text/html');
+        addResult(['firmwareVersion', 'firmwareState', 'firmwareFile', 'firmwareProgress', 'firmwareBtn'].every((id) => realPage.getElementById(id)),
+            'the real page has every element of the update block');
+        window.XMLHttpRequest = originalXhr;
+        window.confirm = originalConfirm;
 
         const ws = MockWebSocket.instances[0];
         ws.emitJson({

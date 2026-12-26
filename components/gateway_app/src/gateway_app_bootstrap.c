@@ -6,7 +6,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -15,6 +14,7 @@
 #include "gateway_events.h"
 #include "gateway_persistence_adapter.h"
 #include "gateway_status_esp.h"
+#include "gateway_update_check.h"
 #include "gateway_zigbee_runtime.h"
 #include "http_error.h"
 #include "nvs.h"
@@ -115,10 +115,11 @@ static void gateway_app_wait_for_fallback_ap_stop(gateway_state_handle_t gateway
 /*
  * A reset over USB-Serial/JTAG (flashing, opening the port) while Zigbee is running leaves the shared radio unable to
  * receive Wi-Fi. A software restart resets the radio as well. The next boot reports ESP_RST_SW, so this cannot loop.
+ * A firmware on trial must not restart: that would discard it unchecked.
  */
 static void gateway_app_recover_radio_after_usb_reset(void)
 {
-    if (esp_reset_reason() == ESP_RST_USB) {
+    if (esp_reset_reason() == ESP_RST_USB && !gateway_update_check_on_trial()) {
         ESP_LOGW(TAG, "Restarting once more: the radio may not work after a reset over USB");
         esp_restart();
     }
@@ -127,6 +128,7 @@ static void gateway_app_recover_radio_after_usb_reset(void)
 void gateway_app_start(void)
 {
     gateway_app_recover_radio_after_usb_reset();
+    ESP_ERROR_CHECK(gateway_update_check_start());
 
     ESP_ERROR_CHECK(gateway_status_to_esp_err(gateway_persistence_init()));
     ESP_ERROR_CHECK(esp_netif_init());
@@ -138,6 +140,7 @@ void gateway_app_start(void)
     gateway_app_runtime_destroy(&s_runtime_handles);
     ESP_ERROR_CHECK(gateway_app_runtime_create(&s_runtime_handles));
     gateway_state_set_now_ms_provider(s_runtime_handles.gateway_state, gateway_app_now_ms_provider);
+    gateway_update_check_set_sources(s_runtime_handles.gateway_state, s_runtime_handles.zigbee_runtime);
     ESP_ERROR_CHECK(gateway_app_attach_device_events(s_runtime_handles.device_service));
 
     esp_err_t button_ret = gateway_recovery_button_start();
@@ -151,14 +154,6 @@ void gateway_app_start(void)
                  "Wi-Fi STA connection failed (%s). Continuing without network.",
                  esp_err_to_name(wifi_ret));
     }
-
-    esp_vfs_spiffs_conf_t www_conf = {
-        .base_path = "/www",
-        .partition_label = "www",
-        .max_files = 5,
-        .format_if_mount_failed = true,
-    };
-    ESP_ERROR_CHECK(esp_vfs_spiffs_register(&www_conf));
 
     start_web_server(s_runtime_handles.ws_manager, s_runtime_handles.api_usecases);
 

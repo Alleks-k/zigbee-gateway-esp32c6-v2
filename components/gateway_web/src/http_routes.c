@@ -111,6 +111,10 @@ bool http_routes_register(httpd_handle_t server, ws_manager_handle_t ws_manager,
 
     REGISTER_API_ROUTE_BOTH(server, "/jobs/*", HTTP_GET, api_jobs_get_handler, usecases, ok);
 
+    /* Newer than the /api aliases, so only under /api/v1. */
+    ok &= register_guarded(server, "/api/v1/firmware", HTTP_GET, api_firmware_info_handler, usecases, web_auth);
+    ok &= register_guarded(server, "/api/v1/firmware", HTTP_POST, api_firmware_upload_handler, usecases, web_auth);
+
     /* Open to everyone: these are how a visitor signs in. The last two check the session themselves. */
     const httpd_uri_t auth_routes[] = {
         {.uri = "/api/v1/auth/status", .method = HTTP_GET, .handler = web_auth_status_handler, .user_ctx = web_auth},

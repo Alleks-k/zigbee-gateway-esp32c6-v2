@@ -7,6 +7,7 @@ idf_component_register(
         "src/status_json_builder.c"
         "src/health_json_builder.c"
         "src/api_jobs_handlers.c"
+        "src/api_firmware_handlers.c"
         "src/api_usecases.c"
         "src/api_usecases_zigbee.c"
         "src/api_usecases_system.c"

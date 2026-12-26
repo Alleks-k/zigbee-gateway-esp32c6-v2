@@ -47,9 +47,6 @@ if(CONFIG_GATEWAY_SELF_TEST_APP)
         "LINKER:-u,send_on_off_command")
 endif()
 
-# Генерація SPIFFS іміджу для папки www
-spiffs_create_partition_image(www web/www FLASH_IN_PROJECT)
-
 # Блок оновлення RCP (залишаємо як було у вас)
 if(CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP)
     idf_build_get_property(python PYTHON)

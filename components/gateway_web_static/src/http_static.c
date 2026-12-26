@@ -3,12 +3,12 @@
 #include <stdint.h>
 
 /* The page is part of the firmware image, so an update or a rollback always replaces both together. */
-extern const uint8_t index_html_start[] asm("_binary_index_html_start");
-extern const uint8_t index_html_end[] asm("_binary_index_html_end");
-extern const uint8_t style_css_start[] asm("_binary_style_css_start");
-extern const uint8_t style_css_end[] asm("_binary_style_css_end");
-extern const uint8_t script_js_start[] asm("_binary_script_js_start");
-extern const uint8_t script_js_end[] asm("_binary_script_js_end");
+extern const uint8_t _binary_index_html_start[];
+extern const uint8_t _binary_index_html_end[];
+extern const uint8_t _binary_style_css_start[];
+extern const uint8_t _binary_style_css_end[];
+extern const uint8_t _binary_script_js_start[];
+extern const uint8_t _binary_script_js_end[];
 
 static esp_err_t serve_embedded(httpd_req_t *req, const uint8_t *start, const uint8_t *end, const char *content_type)
 {
@@ -20,17 +20,17 @@ static esp_err_t serve_embedded(httpd_req_t *req, const uint8_t *start, const ui
 
 esp_err_t web_handler(httpd_req_t *req)
 {
-    return serve_embedded(req, index_html_start, index_html_end, "text/html; charset=utf-8");
+    return serve_embedded(req, _binary_index_html_start, _binary_index_html_end, "text/html; charset=utf-8");
 }
 
 esp_err_t css_handler(httpd_req_t *req)
 {
-    return serve_embedded(req, style_css_start, style_css_end, "text/css");
+    return serve_embedded(req, _binary_style_css_start, _binary_style_css_end, "text/css");
 }
 
 esp_err_t js_handler(httpd_req_t *req)
 {
-    return serve_embedded(req, script_js_start, script_js_end, "application/javascript");
+    return serve_embedded(req, _binary_script_js_start, _binary_script_js_end, "application/javascript");
 }
 
 esp_err_t favicon_handler(httpd_req_t *req)

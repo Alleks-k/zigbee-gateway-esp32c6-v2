@@ -22,8 +22,14 @@ struct firmware_update {
     size_t received;
     bool installed;
     bool returned;
-    char returned_from_version[GATEWAY_FIRMWARE_TEXT_LEN];
+    char returned_from_version[GATEWAY_FIRMWARE_VERSION_LEN];
 };
+
+static void describe_version(const esp_app_desc_t *desc, char out[GATEWAY_FIRMWARE_VERSION_LEN])
+{
+    const uint8_t *sha = desc->app_elf_sha256;
+    snprintf(out, GATEWAY_FIRMWARE_VERSION_LEN, "%.32s (%02x%02x%02x%02x)", desc->version, sha[0], sha[1], sha[2], sha[3]);
+}
 
 static bool running_on_trial(void)
 {
@@ -43,7 +49,7 @@ firmware_update_handle_t firmware_update_create(void)
     esp_app_desc_t desc;
     if (rejected && esp_ota_get_partition_description(rejected, &desc) == ESP_OK) {
         handle->returned = true;
-        snprintf(handle->returned_from_version, sizeof(handle->returned_from_version), "%.32s", desc.version);
+        describe_version(&desc, handle->returned_from_version);
         ESP_LOGW(TAG, "Firmware %s did not work, the previous one is back", handle->returned_from_version);
     }
     return handle;
@@ -59,10 +65,8 @@ void firmware_update_destroy(firmware_update_handle_t handle)
 
 void firmware_update_get_info(firmware_update_handle_t handle, gateway_firmware_info_t *out)
 {
-    const esp_app_desc_t *desc = esp_app_get_description();
     memset(out, 0, sizeof(*out));
-    snprintf(out->version, sizeof(out->version), "%.32s", desc->version);
-    snprintf(out->built, sizeof(out->built), "%.15s %.15s", desc->date, desc->time);
+    describe_version(esp_app_get_description(), out->version);
     out->on_trial = running_on_trial();
     out->returned = handle->returned;
     memcpy(out->returned_from_version, handle->returned_from_version, sizeof(out->returned_from_version));

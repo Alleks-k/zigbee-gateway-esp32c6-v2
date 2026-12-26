@@ -84,7 +84,7 @@
     };
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
-    const firmware = { version: 'v1', built: 'Jan  1 2026 10:00:00', on_trial: false, returned: false, returned_from_version: '' };
+    const firmware = { version: 'v1 (0abcdef0)', on_trial: false, returned: false, returned_from_version: '' };
     const auth = { configured: false, authenticated: false, password: '', rejectNext: false };
     function authRoute(action, options, jsonResponse) {
         const body = options.body ? JSON.parse(options.body) : {};
@@ -232,8 +232,7 @@
         addResult(true, 'access point password is shown on request');
 
         const firmwareState = () => byId('firmwareState').textContent;
-        addResult(byId('firmwareVersion').textContent === 'Версія: v1 (Jan 1 2026 10:00:00)' ||
-            byId('firmwareVersion').textContent === 'Версія: v1 (Jan  1 2026 10:00:00)', 'running firmware version is shown');
+        addResult(byId('firmwareVersion').textContent === 'Версія: v1 (0abcdef0)', 'running firmware version is shown');
         const uploads = [];
         class MockUpload {
             constructor() { this.upload = {}; this.headers = {}; }
@@ -257,6 +256,14 @@
         byId('firmwareBtn').click();
         await sleep(20);
         addResult(uploads.length === 0 && byId('toast').textContent.includes('виберіть файл'), 'update without a file asks for one');
+        const huge = new DataTransfer();
+        huge.items.add(new File([new Uint8Array(4 * 1024 * 1024 + 1)], 'huge.bin'));
+        byId('firmwareFile').files = huge.files;
+        window.confirm = () => true;
+        byId('firmwareBtn').click();
+        await sleep(20);
+        window.confirm = () => confirmed;
+        addResult(uploads.length === 0 && firmwareState().includes('завеликий'), 'an oversized file is not sent');
         const files = new DataTransfer();
         files.items.add(new File(['firmware'], 'esp_zigbee_gateway.bin'));
         byId('firmwareFile').files = files.files;

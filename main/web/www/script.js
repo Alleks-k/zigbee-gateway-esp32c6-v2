@@ -1346,6 +1346,7 @@ function saveWifiSettings() {
 
 /* --- Оновлення прошивки --- */
 
+const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
 const FIRMWARE_TRIAL_POLL_MS = 5000;
 const FIRMWARE_RESTART_POLL_MS = 2000;
 const FIRMWARE_SLOW_RESTART_MS = 2 * 60 * 1000;
@@ -1369,7 +1370,7 @@ function reloadPage() {
 }
 
 function renderFirmwareInfo(info) {
-    updateElementText('firmwareVersion', `Версія: ${info.version} (${info.built})`);
+    updateElementText('firmwareVersion', `Версія: ${info.version}`);
     let state = '';
     if (info.on_trial) {
         state = 'Нова прошивка перевіряється, це триває від однієї до п\'яти хвилин. Не вимикайте і не перезапускайте шлюз: інакше повернеться попередня.';
@@ -1475,6 +1476,11 @@ function chooseFirmware() {
     const file = document.getElementById('firmwareFile').files[0];
     if (!file) {
         showToast('Спершу виберіть файл прошивки.');
+        return;
+    }
+    // Шлюз обриває з'єднання на завеликому файлі, тож пояснення від нього не дійде.
+    if (file.size > FIRMWARE_MAX_BYTES) {
+        updateElementText('firmwareState', firmwareErrorText('firmware_too_large'));
         return;
     }
     showConfirm(`Оновити прошивку з файлу ${file.name}? Шлюз перезапуститься.`, () => updateFirmware(file));

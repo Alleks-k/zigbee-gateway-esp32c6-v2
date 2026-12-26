@@ -14,7 +14,7 @@
 static const esp_partition_t s_running = {.size = SLOT_SIZE, .label = "ota_0"};
 static const esp_partition_t s_other = {.size = SLOT_SIZE, .label = "ota_1"};
 static const esp_app_desc_t s_app = {
-    .magic_word = ESP_APP_DESC_MAGIC_WORD, .version = "v1", .project_name = "gateway", .time = "10:00:00", .date = "Jan  1 2026"};
+    .magic_word = ESP_APP_DESC_MAGIC_WORD, .version = "v1", .project_name = "gateway", .app_elf_sha256 = {0x0a, 0xbc, 0xde, 0xf0, 0x11}};
 
 static uint8_t s_flash[SLOT_SIZE];
 static size_t s_written;
@@ -217,7 +217,7 @@ static void test_info_tells_about_a_returned_firmware(void)
     firmware_update_handle_t update = reset();
     gateway_firmware_info_t info;
     firmware_update_get_info(update, &info);
-    assert(strcmp(info.version, "v1") == 0 && strcmp(info.built, "Jan  1 2026 10:00:00") == 0);
+    assert(strcmp(info.version, "v1 (0abcdef0)") == 0);
     assert(!info.on_trial && !info.returned && info.returned_from_version[0] == '\0');
     firmware_update_destroy(update);
 
@@ -226,7 +226,7 @@ static void test_info_tells_about_a_returned_firmware(void)
     update = firmware_update_create();
     s_on_trial = true;
     firmware_update_get_info(update, &info);
-    assert(info.on_trial && info.returned && strlen(info.returned_from_version) == 32);
+    assert(info.on_trial && info.returned && strcmp(info.returned_from_version, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (0abcdef0)") == 0);
     s_on_trial = false;
 
     /* A refused file changes nothing; a started upload overwrites the rejected firmware. */

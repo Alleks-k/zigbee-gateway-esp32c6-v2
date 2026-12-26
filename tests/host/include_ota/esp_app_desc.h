@@ -4,7 +4,7 @@
 
 #define ESP_APP_DESC_MAGIC_WORD 0xABCD5432
 
-/* Same layout as in ESP-IDF up to idf_ver, and the same size. */
+/* Same layout as in ESP-IDF up to app_elf_sha256, and the same size. */
 typedef struct {
     uint32_t magic_word;
     uint32_t secure_version;
@@ -14,7 +14,8 @@ typedef struct {
     char time[16];
     char date[16];
     char idf_ver[32];
-    uint8_t rest[112];
+    uint8_t app_elf_sha256[32];
+    uint8_t rest[80];
 } esp_app_desc_t;
 
 _Static_assert(sizeof(esp_app_desc_t) == 256, "application description layout");

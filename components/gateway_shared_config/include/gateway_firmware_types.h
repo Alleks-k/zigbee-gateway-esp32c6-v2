@@ -2,7 +2,8 @@
 
 #include <stdbool.h>
 
-#define GATEWAY_FIRMWARE_TEXT_LEN 33
+/* "<version> (<first 8 digits of the ELF SHA-256>)": local builds often share the version. */
+#define GATEWAY_FIRMWARE_VERSION_LEN 44
 
 typedef enum {
     GATEWAY_FIRMWARE_OK = 0,
@@ -16,9 +17,8 @@ typedef enum {
 } gateway_firmware_result_t;
 
 typedef struct {
-    char version[GATEWAY_FIRMWARE_TEXT_LEN];
-    char built[GATEWAY_FIRMWARE_TEXT_LEN];
+    char version[GATEWAY_FIRMWARE_VERSION_LEN];
     bool on_trial;
     bool returned; /* the last update did not work and the previous firmware is back */
-    char returned_from_version[GATEWAY_FIRMWARE_TEXT_LEN];
+    char returned_from_version[GATEWAY_FIRMWARE_VERSION_LEN];
 } gateway_firmware_info_t;

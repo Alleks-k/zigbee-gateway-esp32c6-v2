@@ -13,6 +13,14 @@ static const char *TAG = "API_FIRMWARE";
 #define PART_SIZE 4096
 /* The server waits 5 seconds for data each time. */
 #define MAX_SILENT_WAITS 3
+/* A refused body up to this size is still read, so that the client gets the answer and not a reset connection. */
+#define MAX_REFUSED_BODY (4 * 1024 * 1024)
+
+/* On success the server reads the rest of the body, on failure it closes the connection. */
+static esp_err_t after_refusal(const httpd_req_t *req, esp_err_t sent)
+{
+    return req->content_len > MAX_REFUSED_BODY ? ESP_FAIL : sent;
+}
 
 static esp_err_t send_result(httpd_req_t *req, gateway_firmware_result_t result)
 {
@@ -66,15 +74,13 @@ esp_err_t api_firmware_upload_handler(httpd_req_t *req)
     char type[32] = {0};
     if (httpd_req_get_hdr_value_str(req, "Content-Type", type, sizeof(type)) != ESP_OK ||
         strcmp(type, "application/octet-stream") != 0) {
-        (void)http_error_send(req, 415, "unsupported_media_type", "Expected application/octet-stream");
-        return ESP_FAIL;
+        return after_refusal(
+            req, http_error_send(req, 415, "unsupported_media_type", "Expected application/octet-stream"));
     }
 
     gateway_firmware_result_t result = gateway_wifi_system_firmware_begin(system, req->content_len);
     if (result != GATEWAY_FIRMWARE_OK) {
-        esp_err_t err = send_result(req, result);
-        /* Returning OK makes the server read the rest of the body, which for an oversized file could take minutes. */
-        return result == GATEWAY_FIRMWARE_TOO_LARGE ? ESP_FAIL : err;
+        return after_refusal(req, send_result(req, result));
     }
 
     uint8_t *buf = malloc(PART_SIZE);
@@ -117,7 +123,6 @@ esp_err_t api_firmware_info_handler(httpd_req_t *req)
 
     cJSON *root = cJSON_CreateObject();
     bool ok = root && cJSON_AddStringToObject(root, "version", info.version) &&
-              cJSON_AddStringToObject(root, "built", info.built) &&
               cJSON_AddBoolToObject(root, "on_trial", info.on_trial) &&
               cJSON_AddBoolToObject(root, "returned", info.returned) &&
               cJSON_AddStringToObject(root, "returned_from_version", info.returned_from_version);

@@ -164,6 +164,13 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
         break;
     }
 
+    case ESP_ZB_NWK_SIGNAL_PERMIT_JOIN_STATUS: {
+        uint8_t seconds = err_status == ESP_OK ? *(const uint8_t *)esp_zb_app_signal_get_params(p_sg_p) : 0;
+        ESP_LOGI(TAG, "Network open for %u s", seconds);
+        join_radio_network_open(seconds);
+        break;
+    }
+
     case ESP_ZB_ZDO_SIGNAL_DEVICE_UPDATE: {
         const esp_zb_zdo_signal_device_update_params_t *params =
             (const esp_zb_zdo_signal_device_update_params_t *)esp_zb_app_signal_get_params(p_sg_p);

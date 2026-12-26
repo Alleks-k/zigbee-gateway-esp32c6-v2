@@ -302,11 +302,8 @@
         await sleep(50);
         addResult(reloads === 0, 'the page waits while the gateway is down');
         window.fetch = beforeOutage;
-        auth.authenticated = false; // the gateway restarted
         await waitFor(() => reloads === 1, 4000, 'reload after restart');
         addResult(true, 'the page reloads after the gateway restarts');
-        auth.authenticated = true;
-
         byId('firmwareBtn').click();
         await waitFor(() => uploads.length === 4, 1000, 'fourth upload');
         uploads[3].finish(200);
@@ -356,6 +353,23 @@
         await window.fetchFirmwareInfo();
         addResult(uploads.length === 4 && firmwareState().includes('Файл змінився') && byId('firmwareFile').files.length === 0,
             'a file rebuilt after it was chosen is explained, and the text stays');
+
+        firmware.returned = true;
+        await window.fetchFirmwareInfo();
+        addResult(firmwareState().includes('Файл змінився'), 'an older rollback does not hide why the new file was refused');
+        firmware.returned = false;
+
+        const beforeSignIn = uploads.length;
+        const expired = window.updateFirmware(new File(['x'], 'esp_zigbee_gateway.bin'));
+        await waitFor(() => uploads.length === beforeSignIn + 1, 1000, 'upload with an expired session');
+        auth.authenticated = false;
+        uploads[beforeSignIn].finish(401, 'unauthorized');
+        await expired;
+        await waitFor(overlayShown, 2000, 'login form after a refused upload');
+        const reloadsBefore = reloads;
+        submitAuthForm('second password');
+        await waitFor(() => !overlayShown(), 2000, 'login after a refused upload');
+        addResult(firmwareState().includes('Увійдіть') && reloads === reloadsBefore, 'an expired session asks to sign in and keeps the reason');
 
         const request = new originalXhr();
         request.open('GET', 'index.html', false);

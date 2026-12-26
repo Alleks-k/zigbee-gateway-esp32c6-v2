@@ -20,7 +20,7 @@ static uint8_t s_flash[SLOT_SIZE];
 static size_t s_written;
 static int s_open, s_begins, s_boot_changes;
 static bool s_on_trial, s_has_rejected, s_has_slot;
-static esp_err_t s_write_result, s_end_result;
+static esp_err_t s_begin_result, s_write_result, s_end_result, s_boot_result;
 
 const esp_app_desc_t *esp_app_get_description(void) { return &s_app; }
 const esp_partition_t *esp_ota_get_running_partition(void) { return &s_running; }
@@ -50,6 +50,9 @@ esp_err_t esp_ota_get_state_partition(const esp_partition_t *partition, esp_ota_
 esp_err_t esp_ota_begin(const esp_partition_t *partition, size_t image_size, esp_ota_handle_t *out_handle)
 {
     assert(partition == &s_other && image_size == OTA_WITH_SEQUENTIAL_WRITES);
+    if (s_begin_result != ESP_OK) {
+        return s_begin_result;
+    }
     *out_handle = 7;
     s_open++;
     s_begins++;
@@ -82,6 +85,9 @@ esp_err_t esp_ota_abort(esp_ota_handle_t handle)
 esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition)
 {
     assert(partition == &s_other && s_open == 0);
+    if (s_boot_result != ESP_OK) {
+        return s_boot_result;
+    }
     s_boot_changes++;
     return ESP_OK;
 }
@@ -94,7 +100,7 @@ static firmware_update_handle_t reset(void)
     s_open = s_begins = s_boot_changes = 0;
     s_on_trial = s_has_rejected = false;
     s_has_slot = true;
-    s_write_result = s_end_result = ESP_OK;
+    s_begin_result = s_write_result = s_end_result = s_boot_result = ESP_OK;
 
     for (size_t i = 0; i < sizeof(s_file); i++) {
         s_file[i] = (uint8_t)(i * 31);
@@ -204,6 +210,25 @@ static void test_flash_errors_and_damage_keep_the_running_firmware(void)
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(firmware_update_finish(update) == GATEWAY_FIRMWARE_DAMAGED);
+
+    s_end_result = ESP_FAIL;
+    assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
+    assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
+    assert(firmware_update_finish(update) == GATEWAY_FIRMWARE_FAILED);
+    s_end_result = ESP_OK;
+
+    s_begin_result = ESP_ERR_NO_MEM;
+    assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
+    assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_FAILED);
+    assert(s_open == 0);
+    s_begin_result = ESP_OK;
+
+    /* The new firmware could not be selected, so it must not count as installed. */
+    s_boot_result = ESP_FAIL;
+    assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
+    assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
+    assert(firmware_update_finish(update) == GATEWAY_FIRMWARE_FAILED);
+    s_boot_result = ESP_OK;
 
     /* More data than announced. */
     assert(firmware_update_begin(update, PART) == GATEWAY_FIRMWARE_OK);

@@ -58,6 +58,11 @@
         </form>
     </div>
     <p id="apPassword"></p><button id="showApPasswordBtn" type="button"></button>
+    <div>
+        <p id="firmwareVersion"></p><p id="firmwareState"></p><input type="file" id="firmwareFile">
+        <progress id="firmwareProgress" max="100" value="0" style="display:none;"></progress>
+        <button id="firmwareBtn" type="button"></button>
+    </div>
     <form id="passwordForm">
         <input type="password" id="oldPassword"><input type="password" id="newPassword"><input type="password" id="newPasswordRepeat">
         <button id="changePasswordBtn" type="submit"></button><button id="logoutBtn" type="button"></button>

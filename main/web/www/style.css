@@ -777,3 +777,8 @@ input[type="text"], input[type="password"] {
 .dev-state-unknown {
     font-style: italic;
 }
+
+/* Оновлення прошивки */
+#firmwareProgress { width: 100%; margin-bottom: 12px; }
+#firmwareFile { width: 100%; }
+#firmwareState:empty { display: none; }

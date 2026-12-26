@@ -194,6 +194,8 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
     case ESP_ZB_ZDO_SIGNAL_LEAVE_INDICATION: {
         const esp_zb_zdo_signal_leave_indication_params_t *params =
             (const esp_zb_zdo_signal_leave_indication_params_t *)esp_zb_app_signal_get_params(p_sg_p);
+        /* For a device connected directly to the gateway, this is the only signal that it left. */
+        join_radio_exchange_ended(params->short_addr);
         ESP_LOGI(TAG, "Device 0x%04hx left the network", params->short_addr);
         break;
     }

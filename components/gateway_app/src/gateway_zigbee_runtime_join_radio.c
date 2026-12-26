@@ -17,7 +17,7 @@
 #if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
 static bool s_boosted;
 static esp_ieee802154_coex_config_t s_normal;
-/* Devices whose key exchange is not over yet. If there are more, the time limit covers them. */
+/* Devices whose key exchange is not over yet. More at once are unlikely: the network closes after the first one. */
 static uint16_t s_joining[MAX_JOINING];
 static size_t s_joining_count;
 

@@ -7,6 +7,11 @@
 #include "gateway_config_types.h"
 #include "gateway_status.h"
 
+/*
+ * Prepares NVS; call it before anything else here. If NVS cannot be used as it is, it is erased: Wi-Fi settings,
+ * passwords and the device list are lost.
+ */
+gateway_status_t gateway_persistence_init(void);
 gateway_status_t gateway_persistence_schema_init(void);
 gateway_status_t gateway_persistence_schema_get_version(int32_t *out_version, bool *out_found);
 gateway_status_t gateway_persistence_schema_set_version(int32_t version);

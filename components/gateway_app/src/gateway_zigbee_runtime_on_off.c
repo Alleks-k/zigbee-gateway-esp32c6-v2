@@ -162,37 +162,56 @@ static bool question_is_due(const on_off_poll_entry_t *entry, int64_t now)
     return now - entry->asked_at_us >= (entry->questions == 1 ? SECOND_QUESTION_US : QUESTION_KEPT_US);
 }
 
+/* A free place for a question, or -1. */
+static int free_question(gateway_zigbee_runtime_handle_t handle)
+{
+    int64_t now = esp_timer_get_time();
+    for (int i = 0; i < MAX_OPEN_QUESTIONS; i++) {
+        if (handle->question_until_us[i] <= now) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 /* Read the state. If the endpoint is not certain, ask for it first. */
 static void request_state(gateway_zigbee_runtime_handle_t handle, on_off_poll_entry_t *entry)
 {
     int64_t now = esp_timer_get_time();
-    for (uint8_t i = 0; i < MAX_OPEN_QUESTIONS && question_is_due(entry, now); i++) {
-        if (handle->question_until_us[i] > now) {
-            continue;
-        }
+    int question = question_is_due(entry, now) ? free_question(handle) : -1;
+    if (question >= 0) {
         entry->asked_at_us = now;
         if (entry->questions < UINT8_MAX) {
             entry->questions++;
         }
-        if (ask_endpoint(entry->short_addr, false, i)) {
+        if (ask_endpoint(entry->short_addr, false, (uint8_t)question)) {
             return;
         }
-        break;
     }
     send_read(entry->short_addr, on_off_endpoint(handle, entry->short_addr));
 }
 
 static void bind_done_cb(esp_zb_zdp_status_t status, void *ctx)
 {
-    (void)ctx;
+    gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
+    if (handle && status != ESP_ZB_ZDP_STATUS_TIMEOUT) {
+        handle->question_until_us[(uintptr_t)ctx] = 0;
+    }
     if (status != ESP_ZB_ZDP_STATUS_SUCCESS) {
         ESP_LOGW(TAG, "Bind request failed (0x%x), the state comes from polling", status);
     }
 }
 
-/* Ask the device to report changes to the gateway: a binding says where to, the configuration says when. */
-static void set_up_reporting(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, uint8_t endpoint)
+/*
+ * Ask the device to report changes to the gateway: a binding says where to, the configuration says when.
+ * Returns false if there is no free place for the request now.
+ */
+static bool set_up_reporting(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, uint8_t endpoint)
 {
+    int question = free_question(handle);
+    if (question < 0) {
+        return false;
+    }
     zb_device_t devices[MAX_DEVICES];
     int count = device_service_get_snapshot(handle->device_service, devices, MAX_DEVICES);
     for (int i = 0; i < count; i++) {
@@ -208,7 +227,8 @@ static void set_up_reporting(gateway_zigbee_runtime_handle_t handle, uint16_t sh
         };
         memcpy(bind.src_address, devices[i].ieee_addr, sizeof(bind.src_address));
         esp_zb_get_long_address(bind.dst_address_u.addr_long);
-        esp_zb_zdo_device_bind_req(&bind, bind_done_cb, NULL);
+        handle->question_until_us[question] = esp_timer_get_time() + QUESTION_KEPT_US;
+        esp_zb_zdo_device_bind_req(&bind, bind_done_cb, (void *)(uintptr_t)question);
 
         esp_zb_zcl_config_report_record_t record = {
             .direction = ESP_ZB_ZCL_REPORT_DIRECTION_SEND,
@@ -230,8 +250,9 @@ static void set_up_reporting(gateway_zigbee_runtime_handle_t handle, uint16_t sh
             .record_field = &record,
         };
         esp_zb_zcl_config_report_cmd_req(&report);
-        return;
+        return true;
     }
+    return false;
 }
 
 static void read_soon_cb(uint8_t index)
@@ -328,8 +349,9 @@ void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zc
     entry->endpoint = src_endpoint;
     entry->endpoint_sure = true;
     entry->unanswered = 0;
-    if (!entry->responsive) {
-        entry->responsive = true;
-        set_up_reporting(handle, short_addr, src_endpoint);
+    entry->responsive = true;
+    if (!entry->reporting) {
+        /* If it does not work now, the answer to the next poll brings another chance. */
+        entry->reporting = set_up_reporting(handle, short_addr, src_endpoint);
     }
 }

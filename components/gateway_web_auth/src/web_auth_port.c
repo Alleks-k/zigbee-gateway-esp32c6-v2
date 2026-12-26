@@ -23,6 +23,12 @@ static bool port_derive(const char *password, const uint8_t *salt, size_t salt_l
                                          salt_len, iterations, WEB_AUTH_HASH_LEN, out) == 0;
 }
 
+static bool port_mac(const uint8_t *key, size_t key_len, const void *data, size_t len, uint8_t out[WEB_AUTH_MAC_LEN])
+{
+    return mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key, key_len, (const unsigned char *)data, len,
+                           out) == 0;
+}
+
 static bool port_load(web_auth_record_t *out, bool *found)
 {
     size_t len = 0;
@@ -44,6 +50,7 @@ web_auth_handle_t web_auth_create_default(void)
         .fill_random = esp_fill_random,
         .now_ms = port_now_ms,
         .derive = port_derive,
+        .mac = port_mac,
         .load = port_load,
         .save = port_save,
     };

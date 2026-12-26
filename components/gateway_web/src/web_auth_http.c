@@ -13,6 +13,8 @@
 static const char *TAG = "WEB_AUTH";
 
 #define SESSION_COOKIE "zgw_session"
+/* Shows that this browser signed in before; it does not sign in by itself. */
+#define DEVICE_COOKIE "zgw_device"
 /* The server ends idle sessions itself; browsers cap this at about 400 days. */
 #define COOKIE_MAX_AGE_S (365 * 24 * 60 * 60)
 #define MAX_BODY_LEN 511
@@ -60,6 +62,19 @@ static uint64_t client_id(httpd_req_t *req)
     }
 #endif
     return id;
+}
+
+typedef struct {
+    web_auth_client_t client;
+    char device[WEB_AUTH_DEVICE_LEN + 1];
+} request_client_t;
+
+static const web_auth_client_t *read_client(httpd_req_t *req, request_client_t *out)
+{
+    size_t size = sizeof(out->device);
+    bool has_device = httpd_req_get_cookie_val(req, DEVICE_COOKIE, out->device, &size) == ESP_OK;
+    out->client = (web_auth_client_t){.address = client_id(req), .device = has_device ? out->device : NULL};
+    return &out->client;
 }
 
 /* Browsers cannot send this type across sites without a preflight, so other sites cannot submit these forms. */
@@ -122,7 +137,7 @@ static bool read_request(httpd_req_t *req, bool need_old_password, auth_request_
     return ok;
 }
 
-static esp_err_t send_result(httpd_req_t *req, web_auth_result_t result, const char *token)
+static esp_err_t send_result(httpd_req_t *req, web_auth_result_t result, const web_auth_tokens_t *tokens)
 {
     web_auth_handle_t auth = (web_auth_handle_t)req->user_ctx;
     char message[64];
@@ -130,21 +145,27 @@ static esp_err_t send_result(httpd_req_t *req, web_auth_result_t result, const c
 
     switch (result) {
     case WEB_AUTH_OK: {
-        char cookie[128];
-        snprintf(cookie, sizeof(cookie), SESSION_COOKIE "=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict", token,
-                 COOKIE_MAX_AGE_S);
-        httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+        char session[160];
+        char device[160];
+        snprintf(session, sizeof(session), SESSION_COOKIE "=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict",
+                 tokens->session, COOKIE_MAX_AGE_S);
+        snprintf(device, sizeof(device), DEVICE_COOKIE "=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict",
+                 tokens->device, COOKIE_MAX_AGE_S);
+        httpd_resp_set_hdr(req, "Set-Cookie", session);
+        httpd_resp_set_hdr(req, "Set-Cookie", device);
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
         return http_success_send(req, "Signed in");
     }
     case WEB_AUTH_WRONG_PASSWORD:
         ESP_LOGW(TAG, "Wrong web password");
         return http_error_send(req, 403, "wrong_password", "Wrong password");
-    case WEB_AUTH_LOCKED:
-        snprintf(retry_after, sizeof(retry_after), "%u", (unsigned)web_auth_retry_after_s(auth, client_id(req)));
+    case WEB_AUTH_LOCKED: {
+        request_client_t from;
+        snprintf(retry_after, sizeof(retry_after), "%u", (unsigned)web_auth_retry_after_s(auth, read_client(req, &from)));
         snprintf(message, sizeof(message), "Too many attempts, retry in %s s", retry_after);
         httpd_resp_set_hdr(req, "Retry-After", retry_after);
         return http_error_send(req, 429, "too_many_attempts", message);
+    }
     case WEB_AUTH_INVALID_PASSWORD:
         return http_error_send(req, 400, "invalid_password", "Password must be 8 to 64 bytes long");
     case WEB_AUTH_NOT_CONFIGURED:
@@ -194,13 +215,13 @@ esp_err_t web_auth_setup_handler(httpd_req_t *req)
     if (!read_request(req, false, &in)) {
         return ESP_OK;
     }
-    char token[WEB_AUTH_TOKEN_LEN + 1] = {0};
-    web_auth_result_t result = web_auth_setup(auth, in.password, token);
+    web_auth_tokens_t tokens = {0};
+    web_auth_result_t result = web_auth_setup(auth, in.password, &tokens);
     mbedtls_platform_zeroize(&in, sizeof(in));
     if (result == WEB_AUTH_OK) {
         ESP_LOGI(TAG, "Web password set");
     }
-    return send_result(req, result, token);
+    return send_result(req, result, &tokens);
 }
 
 esp_err_t web_auth_login_handler(httpd_req_t *req)
@@ -210,10 +231,11 @@ esp_err_t web_auth_login_handler(httpd_req_t *req)
     if (!read_request(req, false, &in)) {
         return ESP_OK;
     }
-    char token[WEB_AUTH_TOKEN_LEN + 1] = {0};
-    web_auth_result_t result = web_auth_login(auth, client_id(req), in.password, token);
+    web_auth_tokens_t tokens = {0};
+    request_client_t from;
+    web_auth_result_t result = web_auth_login(auth, read_client(req, &from), in.password, &tokens);
     mbedtls_platform_zeroize(&in, sizeof(in));
-    return send_result(req, result, token);
+    return send_result(req, result, &tokens);
 }
 
 esp_err_t web_auth_password_handler(httpd_req_t *req)
@@ -226,14 +248,15 @@ esp_err_t web_auth_password_handler(httpd_req_t *req)
     if (!read_request(req, true, &in)) {
         return ESP_OK;
     }
-    char token[WEB_AUTH_TOKEN_LEN + 1] = {0};
-    web_auth_result_t result = web_auth_change_password(auth, client_id(req), in.old_password, in.password, token);
+    web_auth_tokens_t tokens = {0};
+    request_client_t from;
+    web_auth_result_t result = web_auth_change_password(auth, read_client(req, &from), in.old_password, in.password, &tokens);
     mbedtls_platform_zeroize(&in, sizeof(in));
     if (result == WEB_AUTH_OK) {
         ESP_LOGI(TAG, "Web password changed");
         close_websockets(req->handle);
     }
-    return send_result(req, result, token);
+    return send_result(req, result, &tokens);
 }
 
 esp_err_t web_auth_logout_handler(httpd_req_t *req)

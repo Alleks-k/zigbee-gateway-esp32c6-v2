@@ -14,11 +14,15 @@
 /* Twice the device list: a device that joins is handled here before the list has its new address. */
 #define ON_OFF_POLL_ENTRIES (2 * MAX_DEVICES)
 
+/* The stack has room for 16 unanswered questions to devices; a few places stay free for other requests. */
+#define MAX_OPEN_QUESTIONS 12
+
 typedef struct {
     uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
     uint8_t endpoint;    /* the one with the On/Off server, 0 if not known */
     bool endpoint_sure;  /* false: ask the device, meanwhile use the endpoint above */
-    int64_t asked_at_us; /* when the endpoint was last asked for, 0 if not yet */
+    int64_t asked_at_us; /* when the endpoint was last asked for */
+    uint8_t questions;   /* how often it was asked for */
     bool responsive;     /* answered an On/Off read since it was last seen joining */
     uint8_t unanswered;
 } on_off_poll_entry_t;
@@ -31,6 +35,7 @@ struct gateway_zigbee_runtime {
     zigbee_service_handle_t zigbee_service;
     on_off_poll_entry_t on_off_poll[ON_OFF_POLL_ENTRIES];
     uint32_t on_off_poll_tick;
+    int64_t question_until_us[MAX_OPEN_QUESTIONS]; /* the stack may keep the question until then; past: free */
     bool on_off_poll_running;
 };
 

@@ -17,10 +17,12 @@ static const char *TAG = "ZIGBEE_ON_OFF";
 #define DEFAULT_ENDPOINT 1
 #define MAX_ENDPOINT 240
 /*
- * The stack keeps an unanswered question for up to 65 s and has room for 16. When there is no room, it loses a buffer
- * with every further one.
+ * The stack keeps an unanswered question for up to 65 s. When it has no room for another one, it loses a buffer for
+ * good, so the number of open questions is limited here.
  */
-#define ASK_INTERVAL_US (70 * 1000000LL)
+#define QUESTION_KEPT_US (70 * 1000000LL)
+/* One lost answer should not matter much; a device without power is asked rarely. */
+#define SECOND_QUESTION_US (4 * 1000000LL)
 /* One device slot per tick, so each device is asked every 30 s with 10 slots. */
 #define POLL_TICK_MS 3000
 #define POLL_FIRST_ROUND_TICK_MS 500
@@ -97,16 +99,24 @@ static void send_read(uint16_t short_addr, uint8_t endpoint)
 
 #define ANY_PROFILE_ID 0xFFFF
 
-static void ask_endpoint(uint16_t short_addr, uint16_t profile_id);
+static bool ask_endpoint(uint16_t short_addr, bool any_profile, uint8_t question);
 
 /* The library reports the first matching endpoint. Without a match the status can be a success with endpoint 0xFF. */
 static void match_done_cb(esp_zb_zdp_status_t status, uint16_t addr, uint8_t endpoint, void *ctx)
 {
     (void)addr; /* valid only with a match */
     uint16_t short_addr = (uint16_t)((uintptr_t)ctx & 0xFFFF);
-    uint16_t profile_id = (uint16_t)((uintptr_t)ctx >> 16);
+    bool any_profile = ((uintptr_t)ctx >> 16) & 1;
+    uint8_t question = (uint8_t)((uintptr_t)ctx >> 24);
     gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
-    on_off_poll_entry_t *entry = handle ? find_poll_entry(handle, short_addr) : NULL;
+    if (!handle) {
+        return;
+    }
+    bool answered = status != ESP_ZB_ZDP_STATUS_TIMEOUT;
+    if (answered) {
+        handle->question_until_us[question] = 0;
+    }
+    on_off_poll_entry_t *entry = find_poll_entry(handle, short_addr);
     if (!entry || entry->endpoint_sure) {
         return;
     }
@@ -114,42 +124,62 @@ static void match_done_cb(esp_zb_zdp_status_t status, uint16_t addr, uint8_t end
         entry->endpoint = endpoint;
         entry->endpoint_sure = true;
         ESP_LOGI(TAG, "Device 0x%04x has On/Off on endpoint %u", short_addr, endpoint);
-    } else if (status != ESP_ZB_ZDP_STATUS_TIMEOUT && profile_id != ANY_PROFILE_ID) {
+    } else if (answered) {
         /* Older lamps have the On/Off server under another profile. */
-        ask_endpoint(short_addr, ANY_PROFILE_ID);
-        return;
-    } else if (status != ESP_ZB_ZDP_STATUS_TIMEOUT) {
+        if (!any_profile && ask_endpoint(short_addr, true, question)) {
+            return;
+        }
         entry->endpoint = 0;
     }
     send_read(short_addr, on_off_endpoint(handle, short_addr));
 }
 
-static void ask_endpoint(uint16_t short_addr, uint16_t profile_id)
+static bool ask_endpoint(uint16_t short_addr, bool any_profile, uint8_t question)
 {
     uint16_t cluster = ESP_ZB_ZCL_CLUSTER_ID_ON_OFF;
     esp_zb_zdo_match_desc_req_param_t req = {
         .dst_nwk_addr = short_addr,
         .addr_of_interest = short_addr,
-        .profile_id = profile_id,
+        .profile_id = any_profile ? ANY_PROFILE_ID : ESP_ZB_AF_HA_PROFILE_ID,
         .num_in_clusters = 1,
         .cluster_list = &cluster,
     };
-    void *ctx = (void *)(((uintptr_t)profile_id << 16) | short_addr);
+    int64_t *until = &gateway_zigbee_runtime_get_active()->question_until_us[question];
+    *until = esp_timer_get_time() + QUESTION_KEPT_US;
+    void *ctx = (void *)(((uintptr_t)question << 24) | ((uintptr_t)any_profile << 16) | short_addr);
     if (esp_zb_zdo_match_cluster(&req, match_done_cb, ctx) != ESP_OK) {
-        send_read(short_addr, on_off_endpoint(gateway_zigbee_runtime_get_active(), short_addr));
+        *until = 0;
+        return false;
     }
+    return true;
 }
 
-/* Read the state. If the endpoint is not certain, ask for it first, but not too often. */
-static void request_state(on_off_poll_entry_t *entry)
+static bool question_is_due(const on_off_poll_entry_t *entry, int64_t now)
+{
+    if (entry->endpoint_sure || entry->questions == 0) {
+        return !entry->endpoint_sure;
+    }
+    return now - entry->asked_at_us >= (entry->questions == 1 ? SECOND_QUESTION_US : QUESTION_KEPT_US);
+}
+
+/* Read the state. If the endpoint is not certain, ask for it first. */
+static void request_state(gateway_zigbee_runtime_handle_t handle, on_off_poll_entry_t *entry)
 {
     int64_t now = esp_timer_get_time();
-    if (!entry->endpoint_sure && (entry->asked_at_us == 0 || now - entry->asked_at_us >= ASK_INTERVAL_US)) {
+    for (uint8_t i = 0; i < MAX_OPEN_QUESTIONS && question_is_due(entry, now); i++) {
+        if (handle->question_until_us[i] > now) {
+            continue;
+        }
         entry->asked_at_us = now;
-        ask_endpoint(entry->short_addr, ESP_ZB_AF_HA_PROFILE_ID);
-    } else {
-        send_read(entry->short_addr, entry->endpoint != 0 ? entry->endpoint : DEFAULT_ENDPOINT);
+        if (entry->questions < UINT8_MAX) {
+            entry->questions++;
+        }
+        if (ask_endpoint(entry->short_addr, false, i)) {
+            return;
+        }
+        break;
     }
+    send_read(entry->short_addr, on_off_endpoint(handle, entry->short_addr));
 }
 
 static void bind_done_cb(esp_zb_zdp_status_t status, void *ctx)
@@ -208,7 +238,7 @@ static void read_soon_cb(uint8_t index)
 {
     gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
     if (handle && index < ON_OFF_POLL_ENTRIES && handle->on_off_poll[index].short_addr != 0) {
-        request_state(&handle->on_off_poll[index]);
+        request_state(handle, &handle->on_off_poll[index]);
     }
 }
 
@@ -248,7 +278,10 @@ static void poll_tick_cb(uint8_t param)
         return;
     }
     if (entry->unanswered >= MAX_UNANSWERED) {
-        entry->endpoint_sure = false;
+        if (entry->endpoint_sure) {
+            entry->endpoint_sure = false;
+            entry->questions = 0;
+        }
         /* The state can be known even if the device has not answered since it joined: it may have lost power again. */
         if (device_service_get_on_off(handle->device_service, entry->short_addr) != GATEWAY_ON_OFF_UNKNOWN) {
             ESP_LOGW(TAG, "Device 0x%04x stopped answering", entry->short_addr);
@@ -260,7 +293,7 @@ static void poll_tick_cb(uint8_t param)
     } else {
         entry->unanswered++;
     }
-    request_state(entry);
+    request_state(handle, entry);
 }
 
 void on_off_poll_start(gateway_zigbee_runtime_handle_t handle)

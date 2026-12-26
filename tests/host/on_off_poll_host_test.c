@@ -8,7 +8,7 @@
 
 #define SECOND 1000u
 #define MAX_ALARMS 32
-#define MAX_OPEN_QUESTIONS 16
+#define STACK_QUESTIONS 16
 
 typedef struct {
     uint16_t short_addr;
@@ -18,6 +18,7 @@ typedef struct {
     uint16_t profile_id;
     bool no_descriptors;
     bool no_any_profile;
+    int lost_answers;
     int lost_reads;
     int reads;
 } lamp_t;
@@ -34,7 +35,7 @@ static int g_lamp_count;
 static int g_binds;
 static int g_report_configs;
 static int g_matches;
-static uint32_t g_question_until[MAX_OPEN_QUESTIONS];
+static uint32_t g_question_until[STACK_QUESTIONS];
 static bool g_match_send_fails;
 static uint8_t g_bound_endpoint;
 
@@ -84,14 +85,14 @@ esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp
     /* The stack has room for 16 unanswered questions and keeps each for up to 65 s. */
     int open_questions = 0;
     int free_slot = -1;
-    for (int i = 0; i < MAX_OPEN_QUESTIONS; i++) {
+    for (int i = 0; i < STACK_QUESTIONS; i++) {
         if (g_question_until[i] > g_now) {
             open_questions++;
         } else {
             free_slot = i;
         }
     }
-    assert(open_questions < MAX_OPEN_QUESTIONS);
+    assert(open_questions < STACK_QUESTIONS);
     if (g_match_send_fails) {
         return ESP_ERR_NO_MEM;
     }
@@ -99,6 +100,10 @@ esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp
         lamp_t *lamp = &g_lamps[i];
         if (lamp->short_addr != param->dst_nwk_addr || !lamp->powered || lamp->no_descriptors) {
             continue;
+        }
+        if (lamp->lost_answers > 0) {
+            lamp->lost_answers--;
+            break;
         }
         bool match = param->profile_id == lamp->profile_id || (param->profile_id == 0xFFFF && !lamp->no_any_profile);
         cb(ESP_ZB_ZDP_STATUS_SUCCESS, match ? lamp->short_addr : 0xFFFF, match ? lamp->endpoint : 0xFF, ctx);
@@ -424,6 +429,51 @@ static void test_questions_fit_when_all_lamps_lose_power(void)
     run_for(3600 * SECOND);
 }
 
+static void test_questions_fit_when_lamps_flicker(void)
+{
+    set_up(MAX_DEVICES);
+    run_for(10 * SECOND);
+    for (int k = 0; k < 40; k++) {
+        /* On long enough to announce, but not to answer. */
+        for (int i = 0; i < MAX_DEVICES; i++) {
+            on_off_read_soon(&g_runtime, g_lamps[i].short_addr, true);
+            g_lamps[i].powered = false;
+        }
+        run_for(10 * SECOND);
+    }
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        g_lamps[i].powered = true;
+        g_lamps[i].endpoint = 11;
+        on_off_read_soon(&g_runtime, g_lamps[i].short_addr, true);
+    }
+    run_for(120 * SECOND);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        assert(on_off_endpoint(&g_runtime, g_lamps[i].short_addr) == 11);
+        assert(shown(g_lamps[i].short_addr) == GATEWAY_ON_OFF_ON);
+    }
+
+    /* Commands to addresses that are not in the list. */
+    for (int k = 0; k < 600; k++) {
+        on_off_read_soon(&g_runtime, (uint16_t)(0x700 + k % 40), false);
+        run_for(2 * SECOND);
+    }
+}
+
+static void test_one_lost_answer_delays_the_endpoint_only_shortly(void)
+{
+    set_up(1);
+    g_lamps[0].endpoint = 11;
+    g_lamps[0].lost_answers = 1;
+    run_for(10 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 11);
+
+    g_lamps[0].endpoint = 12;
+    g_lamps[0].lost_answers = 1;
+    on_off_read_soon(&g_runtime, 0x100, true);
+    run_for(35 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 12);
+}
+
 static void test_endpoint_is_forgotten_if_nothing_matches(void)
 {
     set_up(1);
@@ -481,6 +531,8 @@ int main(void)
     test_endpoint_is_asked_again_if_the_device_was_off();
     test_endpoint_changes_without_an_announce();
     test_questions_fit_when_all_lamps_lose_power();
+    test_questions_fit_when_lamps_flicker();
+    test_one_lost_answer_delays_the_endpoint_only_shortly();
     test_endpoint_is_forgotten_if_nothing_matches();
     test_lamp_with_another_profile();
     test_endpoint_1_is_tried_if_the_question_fails();

@@ -317,9 +317,13 @@ static void test_known_clients_do_not_use_up_the_shared_limit(void)
     web_auth_tokens_t other = {0};
     web_auth_handle_t auth = web_auth_create(&g_ops);
     assert(web_auth_setup(auth, "password1", &owner) == WEB_AUTH_OK);
-    for (int i = 0; i < 4 * WEB_AUTH_SHARED_ATTEMPTS; i++) {
-        (void)web_auth_login(auth, from_device((uint64_t)i, owner.device), "wrong-password", &other);
-        g_now_ms += WEB_AUTH_LOCK_MAX_MS / 100;
+    /* More wrong passwords than the shared limit allows, but too few for each device to be locked. */
+    for (int device = 0; device < 6; device++) {
+        web_auth_tokens_t known = {0};
+        assert(web_auth_login(auth, from(CLIENT), "password1", &known) == WEB_AUTH_OK);
+        for (int i = 0; i < WEB_AUTH_FREE_ATTEMPTS - 1; i++) {
+            assert(web_auth_login(auth, from_device(CLIENT, known.device), "wrong-password", &other) == WEB_AUTH_WRONG_PASSWORD);
+        }
     }
     assert(web_auth_retry_after_s(auth, from(3000)) == 0);
 

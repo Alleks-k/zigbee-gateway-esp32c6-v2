@@ -244,11 +244,11 @@ int zigbee_service_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zig
 }
 
 /*
- * Shared by the waiting task and the SDK callback, which may fire after the task has timed out.
- * Each side holds a reference; the last one to release frees the context.
+ * The SDK does not call back if it has no free buffer, and it may call back after the waiting task gave up. The callback
+ * therefore gets only the number of the request. Whoever clears s_lqi_pending first owns the result: the callback, or
+ * the waiting task after its timeout.
  */
 typedef struct {
-    atomic_int refs;
     SemaphoreHandle_t done_sem;
     size_t max_items;
     size_t count;
@@ -258,25 +258,27 @@ typedef struct {
     zigbee_neighbor_lqi_t items[];
 } lqi_req_ctx_t;
 
-static void lqi_req_ctx_release(lqi_req_ctx_t *ctx)
+static atomic_bool s_lqi_busy;
+static atomic_uint s_lqi_pending; /* number of the request that waits for its callback, 0: none */
+static unsigned s_lqi_last_number;
+static lqi_req_ctx_t *s_lqi_ctx;
+
+static bool take_lqi_request(unsigned number)
 {
-    if (atomic_fetch_sub(&ctx->refs, 1) == 1) {
-        vSemaphoreDelete(ctx->done_sem);
-        free(ctx);
-    }
+    return number != 0 && atomic_compare_exchange_strong(&s_lqi_pending, &number, 0);
 }
 
 static void mgmt_lqi_rsp_cb(const esp_zb_zdo_mgmt_lqi_rsp_t *rsp, void *user_ctx)
 {
-    lqi_req_ctx_t *ctx = (lqi_req_ctx_t *)user_ctx;
-    if (!ctx) {
+    if (!take_lqi_request((unsigned)(uintptr_t)user_ctx)) {
         return;
     }
+    /* The waiting task keeps the context until the semaphore is given. */
+    lqi_req_ctx_t *ctx = s_lqi_ctx;
 
     if (!rsp || rsp->status != 0) {
         ctx->err = ESP_FAIL;
         xSemaphoreGive(ctx->done_sem);
-        lqi_req_ctx_release(ctx);
         return;
     }
 
@@ -296,7 +298,36 @@ static void mgmt_lqi_rsp_cb(const esp_zb_zdo_mgmt_lqi_rsp_t *rsp, void *user_ctx
     ctx->next_start_index = (uint8_t)(rsp->start_index + rsp->neighbor_table_list_count);
     ctx->err = ESP_OK;
     xSemaphoreGive(ctx->done_sem);
-    lqi_req_ctx_release(ctx);
+}
+
+/* Ask for one page of the neighbor table and wait for the answer. */
+static esp_err_t request_lqi_page(zigbee_service_handle_t handle, lqi_req_ctx_t *ctx, uint16_t short_addr)
+{
+    esp_zb_zdo_mgmt_lqi_req_param_t req = {
+        .start_index = ctx->next_start_index,
+        .dst_addr = short_addr,
+    };
+
+    esp_err_t ret = zigbee_stack_lock(handle);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    if (++s_lqi_last_number == 0) {
+        s_lqi_last_number = 1;
+    }
+    unsigned number = s_lqi_last_number;
+    atomic_store(&s_lqi_pending, number);
+    esp_zb_zdo_mgmt_lqi_req(&req, mgmt_lqi_rsp_cb, (void *)(uintptr_t)number);
+    esp_zb_lock_release();
+
+    if (xSemaphoreTake(ctx->done_sem, pdMS_TO_TICKS(ZB_LQI_RSP_TIMEOUT_MS)) != pdTRUE) {
+        if (take_lqi_request(number)) {
+            return ESP_ERR_TIMEOUT;
+        }
+        /* The callback is writing the result right now. */
+        xSemaphoreTake(ctx->done_sem, portMAX_DELAY);
+    }
+    return ctx->err;
 }
 
 esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out,
@@ -318,45 +349,26 @@ esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t h
 
     memset(out, 0, sizeof(zigbee_neighbor_lqi_t) * max_items);
 
+    if (atomic_exchange(&s_lqi_busy, true)) {
+        return ESP_ERR_INVALID_STATE;
+    }
     lqi_req_ctx_t *ctx = calloc(1, sizeof(*ctx) + sizeof(ctx->items[0]) * max_items);
-    if (!ctx) {
-        return ESP_ERR_NO_MEM;
-    }
-    ctx->done_sem = xSemaphoreCreateBinary();
-    if (!ctx->done_sem) {
+    SemaphoreHandle_t done_sem = ctx ? xSemaphoreCreateBinary() : NULL;
+    if (!done_sem) {
         free(ctx);
+        atomic_store(&s_lqi_busy, false);
         return ESP_ERR_NO_MEM;
     }
-    atomic_init(&ctx->refs, 1);
+    ctx->done_sem = done_sem;
     ctx->max_items = max_items;
-    ctx->err = ESP_FAIL;
+    s_lqi_ctx = ctx;
 
     esp_err_t ret = ESP_OK;
     uint8_t pages = 0;
     do {
-        esp_zb_zdo_mgmt_lqi_req_param_t req = {
-            .start_index = ctx->next_start_index,
-            .dst_addr = (uint16_t)state.short_addr,
-        };
-
-        ret = zigbee_stack_lock(handle);
-        if (ret != ESP_OK) {
-            break;
-        }
-        atomic_fetch_add(&ctx->refs, 1);
-        esp_zb_zdo_mgmt_lqi_req(&req, mgmt_lqi_rsp_cb, ctx);
-        esp_zb_lock_release();
-
-        if (xSemaphoreTake(ctx->done_sem, pdMS_TO_TICKS(ZB_LQI_RSP_TIMEOUT_MS)) != pdTRUE) {
-            ret = ESP_ERR_TIMEOUT;
-            break;
-        }
-        if (ctx->err != ESP_OK) {
-            ret = ctx->err;
-            break;
-        }
+        ret = request_lqi_page(handle, ctx, (uint16_t)state.short_addr);
         pages++;
-    } while (ctx->next_start_index < ctx->total_entries && ctx->count < max_items && pages < 8);
+    } while (ret == ESP_OK && ctx->next_start_index < ctx->total_entries && ctx->count < max_items && pages < 8);
 
     if (ret == ESP_OK) {
         memcpy(out, ctx->items, sizeof(out[0]) * ctx->count);
@@ -364,7 +376,9 @@ esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t h
         update_gateway_lqi_from_snapshot(handle, out, *out_count, ZIGBEE_LQI_SOURCE_MGMT_LQI);
     }
 
-    lqi_req_ctx_release(ctx);
+    vSemaphoreDelete(done_sem);
+    free(ctx);
+    atomic_store(&s_lqi_busy, false);
     return ret;
 }
 

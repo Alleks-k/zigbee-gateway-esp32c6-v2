@@ -202,4 +202,16 @@ cc -std=c11 -Wall -Wextra -Werror \
 
 "${BUILD_DIR}/on_off_poll_host_test"
 
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/tests/host/include" \
+    -I"${ROOT_DIR}/tests/host/include_idf" \
+    -I"${ROOT_DIR}/components/gateway_core/include" \
+    -I"${ROOT_DIR}/components/gateway_core_state/include" \
+    -I"${ROOT_DIR}/components/gateway_core_zigbee/include" \
+    -I"${ROOT_DIR}/components/gateway_shared_config/include" \
+    "${ROOT_DIR}/tests/host/lqi_request_host_test.c" \
+    "${ROOT_DIR}/components/gateway_core_zigbee/src/zigbee_service.c" \
+    -Wl,--wrap=calloc -Wl,--wrap=free \
+    -o "${BUILD_DIR}/lqi_request_host_test"
+
 echo "All host tests passed."

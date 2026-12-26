@@ -732,8 +732,8 @@ function renderDevices(devices) {
                 <button class="btn-del">${ICONS.delete}</button>
             </div>
         `;
-        li.querySelector('.btn-on').addEventListener('click', () => controlDevice(dev.short_addr, 1, 1));
-        li.querySelector('.btn-off').addEventListener('click', () => controlDevice(dev.short_addr, 1, 0));
+        li.querySelector('.btn-on').addEventListener('click', () => controlDevice(dev.short_addr, 1));
+        li.querySelector('.btn-off').addEventListener('click', () => controlDevice(dev.short_addr, 0));
         li.querySelector('.btn-edit').addEventListener('click', () => openEditModal(dev.short_addr, displayName));
         li.querySelector('.btn-del').addEventListener('click', () => deleteDevice(dev.short_addr));
         list.appendChild(li);
@@ -1183,13 +1183,11 @@ function permitJoin() {
 /**
  * Відправка команди керування (On/Off)
  * @param {number} addr - Short Address пристрою
- * @param {number} ep - Endpoint (зазвичай 1)
  * @param {number} cmd - 1 (On) або 0 (Off)
  */
-function controlDevice(addr, ep, cmd) {
+function controlDevice(addr, cmd) {
     const payload = {
         addr: addr,
-        ep: ep,
         cmd: cmd
     };
 

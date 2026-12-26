@@ -317,6 +317,19 @@
             shownState(null) === 'dev-state dev-state-unknown Стан невідомий' &&
             shownState(undefined) === 'dev-state dev-state-unknown Стан невідомий', 'device list shows on, off and unknown state');
 
+        const controlBodies = [];
+        const beforeControlFetch = window.fetch;
+        window.fetch = async (url, options = {}) => {
+            if (!/\/control$/.test(String(url))) return beforeControlFetch(url, options);
+            controlBodies.push(options.body);
+            return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+        };
+        document.querySelector('#deviceList .btn-on').click();
+        document.querySelector('#deviceList .btn-off').click();
+        await waitFor(() => controlBodies.length === 2, 2000, 'control requests');
+        window.fetch = beforeControlFetch;
+        addResult(controlBodies.join() === '{"addr":4097,"cmd":1},{"addr":4097,"cmd":0}', 'commands leave the endpoint to the gateway');
+
         const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
         window.fetch = ((inner) => async (url, options = {}) => {
             const resp = await inner(url, options);

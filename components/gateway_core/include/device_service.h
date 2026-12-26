@@ -38,4 +38,5 @@ gateway_status_t device_service_delete(device_service_handle_t handle, uint16_t 
 /* Last On/Off state reported by the device. Listeners are notified only when it changes. */
 gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint16_t addr, gateway_on_off_state_t state);
 gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t addr);
+/* Devices with a current network address. */
 int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out, size_t max_items);

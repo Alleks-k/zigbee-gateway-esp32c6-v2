@@ -14,8 +14,15 @@
 /* Twice the device list: a device that joins is handled here before the list has its new address. */
 #define ON_OFF_POLL_ENTRIES (2 * MAX_DEVICES)
 
+/* The stack has room for 16 unanswered questions to devices; a few places stay free for other requests. */
+#define MAX_OPEN_QUESTIONS 12
+
 typedef struct {
     uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
+    uint8_t endpoint;    /* the one with the On/Off server, 0 if not known */
+    bool endpoint_sure;  /* false: ask the device, meanwhile use the endpoint above */
+    int64_t asked_at_us; /* when the endpoint was last asked for */
+    uint8_t questions;   /* how often it was asked for */
     bool responsive;     /* answered an On/Off read since it was last seen joining */
     uint8_t unanswered;
 } on_off_poll_entry_t;
@@ -28,6 +35,7 @@ struct gateway_zigbee_runtime {
     zigbee_service_handle_t zigbee_service;
     on_off_poll_entry_t on_off_poll[ON_OFF_POLL_ENTRIES];
     uint32_t on_off_poll_tick;
+    int64_t question_until_us[MAX_OPEN_QUESTIONS]; /* the stack may keep the question until then; past: free */
     bool on_off_poll_running;
 };
 
@@ -41,8 +49,12 @@ void refresh_lqi_from_live_event(gateway_zigbee_runtime_handle_t handle, const c
 void on_off_poll_start(gateway_zigbee_runtime_handle_t handle);
 /* Read the state shortly, for example after a command. A device that just joined is set up from scratch. */
 void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, bool joined);
+/* The endpoint to send On/Off commands to. */
+uint8_t on_off_endpoint(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr);
 void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
                          const esp_zb_zcl_attribute_t *attribute);
+/* Share the radio so that devices find the network for this time. 0 means the network is closed. */
+void join_radio_network_open(uint8_t seconds);
 /* Give Zigbee priority over Wi-Fi while a joining device exchanges its key. */
 void join_radio_exchange_started(uint16_t short_addr);
 void join_radio_exchange_ended(uint16_t short_addr);

@@ -9,6 +9,9 @@
 
 struct gateway_state_store;
 
+/* Send a command to the endpoint on which the device has the On/Off server. */
+#define ZIGBEE_ENDPOINT_AUTO 0
+
 typedef struct {
     esp_err_t (*send_on_off)(uint16_t short_addr, uint8_t endpoint, uint8_t on_off);
     esp_err_t (*delete_device)(uint16_t short_addr);

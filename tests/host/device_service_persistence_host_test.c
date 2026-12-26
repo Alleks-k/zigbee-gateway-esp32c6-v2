@@ -348,6 +348,64 @@ static void test_on_off_state_for_a_full_list_and_replaced_devices(void)
     device_service_destroy(handle);
 }
 
+static void test_device_without_an_address_is_hidden_until_it_returns(void)
+{
+    reset_stubs();
+    device_service_handle_t handle = make_service();
+    assert(device_service_init(handle) == GATEWAY_STATUS_OK);
+
+    gateway_ieee_addr_t ieee_a = {0};
+    gateway_ieee_addr_t ieee_b = {0};
+    set_ieee(ieee_a, 0x10);
+    set_ieee(ieee_b, 0x20);
+    assert(device_service_add_with_ieee(handle, 0x0001, ieee_a) == GATEWAY_STATUS_OK);
+    assert(device_service_update_name(handle, 0x0001, "Kitchen") == GATEWAY_STATUS_OK);
+    assert(device_service_add_with_ieee(handle, 0x0001, ieee_b) == GATEWAY_STATUS_OK);
+
+    gateway_device_record_t snapshot[MAX_DEVICES] = {0};
+    assert(device_service_get_snapshot(handle, snapshot, MAX_DEVICES) == 1);
+    assert(memcmp(snapshot[0].ieee_addr, ieee_b, sizeof(ieee_b)) == 0);
+    assert(device_service_delete(handle, GATEWAY_SHORT_ADDR_NONE) == GATEWAY_STATUS_NOT_FOUND);
+
+    assert(device_service_add_with_ieee(handle, 0x0002, ieee_a) == GATEWAY_STATUS_OK);
+    assert(device_service_get_snapshot(handle, snapshot, MAX_DEVICES) == 2);
+    assert(snapshot[0].short_addr == 0x0002 && strcmp(snapshot[0].name, "Kitchen") == 0);
+    device_service_destroy(handle);
+}
+
+static void test_saved_duplicates_are_merged_on_load(void)
+{
+    /* The merged list is used even if saving it fails. */
+    for (int pass = 0; pass < 2; pass++) {
+        reset_stubs();
+        g_repo.save_status = pass == 0 ? GATEWAY_STATUS_OK : GATEWAY_STATUS_FAIL;
+        g_repo.load_loaded = true;
+        g_repo.load_count = 2;
+        g_repo.load_devices[0].short_addr = 0x0001;
+        strcpy(g_repo.load_devices[0].name, "Kitchen");
+        g_repo.load_devices[1].short_addr = 0x0002;
+        strcpy(g_repo.load_devices[1].name, "Пристрій 0x0002");
+
+        device_service_handle_t handle = make_service();
+        assert(device_service_init(handle) == GATEWAY_STATUS_OK);
+        gateway_device_record_t snapshot[MAX_DEVICES] = {0};
+        assert(device_service_get_snapshot(handle, snapshot, MAX_DEVICES) == 1);
+        assert(snapshot[0].short_addr == 0x0002 && strcmp(snapshot[0].name, "Kitchen") == 0);
+        assert(g_repo.save_calls == 1);
+        device_service_destroy(handle);
+    }
+
+    /* A list without duplicates is not written again. */
+    reset_stubs();
+    g_repo.load_loaded = true;
+    g_repo.load_count = 1;
+    g_repo.load_devices[0].short_addr = 0x0001;
+    device_service_handle_t handle = make_service();
+    assert(device_service_init(handle) == GATEWAY_STATUS_OK);
+    assert(g_repo.save_calls == 0);
+    device_service_destroy(handle);
+}
+
 int main(void)
 {
     printf("Running host tests: device_service_persistence_host_test\n");
@@ -359,6 +417,8 @@ int main(void)
     test_delete_rolls_back_on_save_failure();
     test_on_off_state_follows_the_device();
     test_on_off_state_for_a_full_list_and_replaced_devices();
+    test_device_without_an_address_is_hidden_until_it_returns();
+    test_saved_duplicates_are_merged_on_load();
     printf("Host tests passed: device_service_persistence_host_test\n");
     return 0;
 }

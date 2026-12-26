@@ -2,6 +2,8 @@
 
 #include <stdbool.h>
 
+#include "device_service_rules.h"
+
 gateway_status_t device_service_storage_save_locked(device_service_handle_t handle)
 {
     if (!handle) {
@@ -30,6 +32,11 @@ gateway_status_t device_service_storage_load_locked(device_service_handle_t hand
         handle->repo_port->ctx, handle->devices, MAX_DEVICES, &count, &loaded);
     if (status == GATEWAY_STATUS_OK && loaded) {
         handle->device_count = count;
+        if (device_service_rules_merge_duplicates(handle->devices, &handle->device_count,
+                                                  DEVICE_SERVICE_DEFAULT_NAME_PREFIX)) {
+            /* The list in RAM is right even if this fails; the next start merges again. */
+            (void)device_service_storage_save_locked(handle);
+        }
     } else if (status == GATEWAY_STATUS_OK) {
         handle->device_count = 0;
     } else {

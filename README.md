@@ -9,7 +9,6 @@
 - **mDNS**: доступ за адресою `http://zigbee-gw2.local` (змінюється в `gateway_hostname_settings.h`).
 - **Автозбереження**: список підключених пристроїв зберігається в NVS.
 - **Керування пристроями**: On/Off команди для Zigbee-пристроїв.
-- **RCP Auto-update**: підтримка оновлення прошивки радіо-копроцесора (за налаштуванням).
 - **Вебсторінка всередині прошивки**: HTML, CSS і JS вбудовано в образ, окремого розділу для них немає.
 - **Оновлення з браузера**: нова прошивка записується поруч зі старою; якщо вона не працює, шлюз сам повертається до попередньої.
 - **AP fallback**: при невдалому STA-підключенні піднімається fallback AP для веб-налаштування.
@@ -23,7 +22,7 @@
 ## Програмне забезпечення
 
 - **Framework**: [ESP-IDF](https://github.com/espressif/esp-idf) `v5.5.x`.
-- **Компоненти**: `esp-zboss-lib`, `esp-zigbee-lib`, `esp_rcp_update`, `mdns`.
+- **Компоненти**: `esp-zboss-lib`, `esp-zigbee-lib`, `mdns`.
 
 ## Налаштування та збірка
 
@@ -47,14 +46,6 @@ cp components/gateway_net/include/wifi_credentials.h.example components/gateway_
 
 ```bash
 cp components/gateway_net/include/wifi_settings.h.example components/gateway_net/include/wifi_settings_local.h
-```
-
-Також у розділі **ESP Zigbee gateway rcp update** можна налаштувати піни для RCP (для зовнішнього модуля) або залишити стандартні для вбудованого радіо.
-
-Для зовнішнього модуля з автооновленням (`CONFIG_ZB_RADIO_SPINEL_UART=y`, `CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP=y`) спершу зберіть його прошивку в тому самому ESP-IDF, інакше збірка шлюзу зупиниться:
-
-```bash
-(cd "$IDF_PATH/examples/openthread/ot_rcp" && idf.py set-target esp32h2 build)
 ```
 
 ### 3. Збірка та прошивка

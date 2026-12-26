@@ -14,7 +14,7 @@
 #define JOB_API_RESULT_JSON_LIMIT_SCAN          768
 #define JOB_API_RESULT_JSON_LIMIT_FACTORY_RESET 1536
 #define JOB_API_RESULT_JSON_LIMIT_REBOOT        512
-#define JOB_API_RESULT_JSON_LIMIT_UPDATE        768
+#define JOB_API_RESULT_JSON_LIMIT_DEFAULT       768
 #define JOB_API_RESULT_JSON_LIMIT_LQI_REFRESH   1024
 static size_t job_result_json_limit_for_type(gateway_core_job_type_t type)
 {
@@ -27,9 +27,8 @@ static size_t job_result_json_limit_for_type(gateway_core_job_type_t type)
         return JOB_API_RESULT_JSON_LIMIT_REBOOT;
     case GATEWAY_CORE_JOB_TYPE_LQI_REFRESH:
         return JOB_API_RESULT_JSON_LIMIT_LQI_REFRESH;
-    case GATEWAY_CORE_JOB_TYPE_UPDATE:
     default:
-        return JOB_API_RESULT_JSON_LIMIT_UPDATE;
+        return JOB_API_RESULT_JSON_LIMIT_DEFAULT;
     }
 }
 
@@ -46,9 +45,6 @@ static gateway_core_job_type_t parse_job_type(const char *type)
     }
     if (strcmp(type, "reboot") == 0) {
         return GATEWAY_CORE_JOB_TYPE_REBOOT;
-    }
-    if (strcmp(type, "update") == 0) {
-        return GATEWAY_CORE_JOB_TYPE_UPDATE;
     }
     if (strcmp(type, "lqi_refresh") == 0) {
         return GATEWAY_CORE_JOB_TYPE_LQI_REFRESH;

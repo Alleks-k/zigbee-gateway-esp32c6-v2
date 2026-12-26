@@ -1,7 +1,6 @@
 idf_component_register(
     SRCS
         "src/system_service.c"
-        "src/rcp_tool.c"
         "src/firmware_update.c"
     INCLUDE_DIRS
         "include"
@@ -12,8 +11,5 @@ idf_component_register(
         app_update
         esp_app_format
         bootloader_support
-        esp-zigbee-lib
-        esp_rcp_update
-        spiffs
         esp_system
 )

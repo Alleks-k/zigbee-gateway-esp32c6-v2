@@ -92,8 +92,6 @@ static zgw_job_type_t to_job_type(gateway_core_job_type_t type)
         return ZGW_JOB_TYPE_FACTORY_RESET;
     case GATEWAY_CORE_JOB_TYPE_REBOOT:
         return ZGW_JOB_TYPE_REBOOT;
-    case GATEWAY_CORE_JOB_TYPE_UPDATE:
-        return ZGW_JOB_TYPE_UPDATE;
     case GATEWAY_CORE_JOB_TYPE_LQI_REFRESH:
         return ZGW_JOB_TYPE_LQI_REFRESH;
     case GATEWAY_CORE_JOB_TYPE_WIFI_SCAN:
@@ -109,8 +107,6 @@ static gateway_core_job_type_t from_job_type(zgw_job_type_t type)
         return GATEWAY_CORE_JOB_TYPE_FACTORY_RESET;
     case ZGW_JOB_TYPE_REBOOT:
         return GATEWAY_CORE_JOB_TYPE_REBOOT;
-    case ZGW_JOB_TYPE_UPDATE:
-        return GATEWAY_CORE_JOB_TYPE_UPDATE;
     case ZGW_JOB_TYPE_LQI_REFRESH:
         return GATEWAY_CORE_JOB_TYPE_LQI_REFRESH;
     case ZGW_JOB_TYPE_WIFI_SCAN:

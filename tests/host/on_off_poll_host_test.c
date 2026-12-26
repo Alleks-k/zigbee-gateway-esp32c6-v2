@@ -39,6 +39,7 @@ static uint32_t g_question_until[STACK_QUESTIONS];
 static bool g_match_send_fails;
 static uint8_t g_bound_endpoint;
 static bool g_bind_answers_lost;
+static esp_zb_zdp_status_t g_bind_status;
 
 gateway_zigbee_runtime_handle_t gateway_zigbee_runtime_get_active(void)
 {
@@ -77,16 +78,22 @@ void esp_zb_get_long_address(esp_zb_ieee_addr_t addr)
     memset(addr, 9, sizeof(esp_zb_ieee_addr_t));
 }
 
-/* The stack has room for 16 unanswered requests and keeps each for up to 65 s. Without room it loses a buffer. */
+/*
+ * The stack has room for 16 unanswered requests and keeps each for up to 65 s. Without room it loses a buffer. The
+ * gateway must leave a few places for other requests.
+ */
 static int take_request_slot(void)
 {
     int free_slot = -1;
+    int used = 0;
     for (int i = 0; i < STACK_QUESTIONS; i++) {
         if (g_question_until[i] <= g_now) {
             free_slot = i;
+        } else {
+            used++;
         }
     }
-    assert(free_slot >= 0);
+    assert(used < 12);
     return free_slot;
 }
 
@@ -127,7 +134,7 @@ void esp_zb_zdo_device_bind_req(esp_zb_zdo_bind_req_param_t *req, esp_zb_zdo_bin
     int free_slot = take_request_slot();
     for (int i = 0; i < g_lamp_count; i++) {
         if (g_lamps[i].short_addr == req->req_dst_addr && g_lamps[i].powered && !g_bind_answers_lost) {
-            cb(ESP_ZB_ZDP_STATUS_SUCCESS, ctx);
+            cb(g_bind_status, ctx);
             return;
         }
     }
@@ -229,6 +236,7 @@ static void set_up(int lamp_count)
     memset(g_question_until, 0, sizeof(g_question_until));
     g_match_send_fails = false;
     g_bind_answers_lost = false;
+    g_bind_status = ESP_ZB_ZDP_STATUS_SUCCESS;
     g_lamp_count = lamp_count;
     assert(device_service_create_with_params(&params, &g_runtime.device_service) == GATEWAY_STATUS_OK);
     assert(device_service_init(g_runtime.device_service) == GATEWAY_STATUS_OK);
@@ -497,20 +505,36 @@ static void test_bind_requests_share_the_places(void)
     assert(g_binds == binds);
 }
 
+static int places_taken(void)
+{
+    int taken = 0;
+    for (int i = 0; i < MAX_OPEN_QUESTIONS; i++) {
+        taken += g_runtime.question_until_us[i] > esp_timer_get_time();
+    }
+    return taken;
+}
+
 static void test_an_answer_frees_its_place(void)
 {
-    set_up(1);
-    run_for(10 * SECOND);
-    for (int k = 0; k < 3 * MAX_OPEN_QUESTIONS; k++) {
-        g_lamps[0].endpoint = (uint8_t)(1 + k);
-        on_off_read_soon(&g_runtime, 0x100, true);
-        run_for(2 * SECOND);
-        assert(on_off_endpoint(&g_runtime, 0x100) == 1 + k);
-        assert(g_binds == 2 + k);
-        for (int i = 0; i < MAX_OPEN_QUESTIONS; i++) {
-            assert(g_runtime.question_until_us[i] <= esp_timer_get_time());
+    /* The second pass: the device refuses to bind, which is an answer too. */
+    for (int pass = 0; pass < 2; pass++) {
+        set_up(1);
+        g_bind_status = pass == 0 ? ESP_ZB_ZDP_STATUS_SUCCESS : 0x84;
+        run_for(10 * SECOND);
+        for (int k = 0; k < 3 * MAX_OPEN_QUESTIONS; k++) {
+            g_lamps[0].endpoint = (uint8_t)(1 + k);
+            on_off_read_soon(&g_runtime, 0x100, true);
+            run_for(2 * SECOND);
+            assert(on_off_endpoint(&g_runtime, 0x100) == 1 + k);
+            assert(g_binds == 2 + k && places_taken() == 0);
         }
     }
+
+    /* An answer frees its own place, not that of a question without an answer. */
+    set_up(2);
+    g_lamps[0].powered = false;
+    run_for(3 * SECOND);
+    assert(g_binds == 1 && places_taken() == 1 && g_runtime.question_until_us[0] > esp_timer_get_time());
 }
 
 static void test_one_lost_answer_delays_the_endpoint_only_shortly(void)

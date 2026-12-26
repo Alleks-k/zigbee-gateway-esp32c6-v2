@@ -65,6 +65,24 @@ void gateway_state_publish(gateway_zigbee_runtime_handle_t handle, bool zigbee_s
     }
 }
 
+/*
+ * Closing sends a broadcast, which takes one of the 16 places the stack has for requests. When many lamps announce
+ * after a power cut, one broadcast for each would use up the places, so a closed network is not closed again.
+ */
+static void close_network(gateway_zigbee_runtime_handle_t handle)
+{
+    if (!handle->network_open) {
+        return;
+    }
+    esp_err_t ret = esp_zb_bdb_close_network();
+    if (ret == ESP_OK) {
+        handle->network_open = false;
+        ESP_LOGI(TAG, "Permit join closed");
+    } else {
+        ESP_LOGW(TAG, "Failed to close permit join: %s", esp_err_to_name(ret));
+    }
+}
+
 void device_delete_request_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     gateway_zigbee_runtime_handle_t runtime = (gateway_zigbee_runtime_handle_t)arg;
@@ -84,7 +102,7 @@ void device_delete_request_event_handler(void *arg, esp_event_base_t event_base,
         ESP_LOGW(TAG, "Leave request for 0x%04x not sent: %s", evt->short_addr, esp_err_to_name(ret));
         return;
     }
-    esp_zb_bdb_open_network(0);
+    close_network(runtime);
     send_leave_command(evt->short_addr, evt->ieee_addr);
     esp_zb_lock_release();
 }
@@ -153,12 +171,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
         if (post_ret != ESP_OK) {
             ESP_LOGW(TAG, "Failed to post DEVICE_ANNOUNCE event: %s", esp_err_to_name(post_ret));
         }
-        esp_err_t close_ret = esp_zb_bdb_close_network();
-        if (close_ret == ESP_OK) {
-            ESP_LOGI(TAG, "Permit join closed after new device join");
-        } else {
-            ESP_LOGW(TAG, "Failed to close permit join: %s", esp_err_to_name(close_ret));
-        }
+        close_network(runtime);
         on_off_read_soon(runtime, params->device_short_addr, true);
         refresh_lqi_from_live_event(runtime, "device_announce");
         break;
@@ -167,6 +180,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
     case ESP_ZB_NWK_SIGNAL_PERMIT_JOIN_STATUS: {
         uint8_t seconds = err_status == ESP_OK ? *(const uint8_t *)esp_zb_app_signal_get_params(p_sg_p) : 0;
         ESP_LOGI(TAG, "Network open for %u s", seconds);
+        runtime->network_open = seconds > 0;
         join_radio_network_open(seconds);
         break;
     }

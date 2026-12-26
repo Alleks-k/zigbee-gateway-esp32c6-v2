@@ -165,19 +165,22 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
     }
 
     case ESP_ZB_ZDO_SIGNAL_DEVICE_UPDATE: {
-        /* A rejoin with an existing key has no exchange, and nothing would report its end. */
         const esp_zb_zdo_signal_device_update_params_t *params =
             (const esp_zb_zdo_signal_device_update_params_t *)esp_zb_app_signal_get_params(p_sg_p);
+        ESP_LOGI(TAG, "Device 0x%04hx updated: status %u", params->short_addr, params->status);
+        /* A rejoin with an existing key has no exchange, and nothing would report its end. */
         if (params->status == ESP_ZB_ZDO_STANDARD_DEV_UNSECURED_JOIN) {
-            join_radio_boost_begin();
+            join_radio_exchange_started(params->short_addr);
+        } else if (params->status == ESP_ZB_ZDO_STANDARD_DEV_LEFT) {
+            join_radio_exchange_ended(params->short_addr);
         }
         break;
     }
 
     case ESP_ZB_ZDO_SIGNAL_DEVICE_AUTHORIZED: {
-        join_radio_boost_end();
         const esp_zb_zdo_signal_device_authorized_params_t *params =
             (const esp_zb_zdo_signal_device_authorized_params_t *)esp_zb_app_signal_get_params(p_sg_p);
+        join_radio_exchange_ended(params->short_addr);
         if (params->authorization_status == 0) {
             ESP_LOGI(TAG, "Device 0x%04hx authorized", params->short_addr);
         } else {

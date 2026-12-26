@@ -44,8 +44,8 @@ void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_add
 void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
                          const esp_zb_zcl_attribute_t *attribute);
 /* Give Zigbee priority over Wi-Fi while a joining device exchanges its key. */
-void join_radio_boost_begin(void);
-void join_radio_boost_end(void);
+void join_radio_exchange_started(uint16_t short_addr);
+void join_radio_exchange_ended(uint16_t short_addr);
 void gateway_state_publish(gateway_zigbee_runtime_handle_t handle, bool zigbee_started, bool factory_new);
 void device_delete_request_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data);
 esp_err_t gateway_zigbee_runtime_action_handler(esp_zb_core_action_callback_id_t callback_id, const void *message);

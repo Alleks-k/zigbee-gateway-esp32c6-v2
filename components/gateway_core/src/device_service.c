@@ -394,12 +394,11 @@ int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out
 
     device_service_lock_acquire(handle);
 
-    int count = handle->device_count;
-    if ((size_t)count > max_items) {
-        count = (int)max_items;
-    }
-    if (count > 0) {
-        memcpy(out, handle->devices, sizeof(zb_device_t) * (size_t)count);
+    int count = 0;
+    for (int i = 0; i < handle->device_count && (size_t)count < max_items; i++) {
+        if (handle->devices[i].short_addr != GATEWAY_SHORT_ADDR_NONE) {
+            out[count++] = handle->devices[i];
+        }
     }
 
     device_service_lock_release(handle);

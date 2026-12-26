@@ -22,6 +22,9 @@ typedef struct {
     char password[GATEWAY_WIFI_PASSWORD_MAX_LEN + 1];
 } gateway_wifi_credentials_t;
 
+/* Not a unicast address. Marks a saved device whose address another device has taken; it returns with an announce. */
+#define GATEWAY_SHORT_ADDR_NONE 0xFFFF
+
 typedef struct {
     uint16_t short_addr;
     gateway_ieee_addr_t ieee_addr;

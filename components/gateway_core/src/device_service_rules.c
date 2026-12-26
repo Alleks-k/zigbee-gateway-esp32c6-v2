@@ -28,6 +28,16 @@ static void device_rules_remove_at(gateway_device_record_t *devices, int *device
     (*device_count)--;
 }
 
+/* Another device uses this record's address now. Only a name given by the user is worth keeping. */
+static void device_rules_release_addr(gateway_device_record_t *devices, int *device_count, int idx, const char *prefix)
+{
+    if (device_rules_has_default_name(&devices[idx], prefix)) {
+        device_rules_remove_at(devices, device_count, idx);
+    } else {
+        devices[idx].short_addr = GATEWAY_SHORT_ADDR_NONE;
+    }
+}
+
 /*
  * The IEEE address identifies a device; the short address is only its current network address and may
  * change on rejoin. Afterwards no other record has this IEEE or this short address.
@@ -40,7 +50,7 @@ device_service_rules_result_t device_service_rules_upsert(
     const gateway_ieee_addr_t ieee_addr,
     const char *default_name_prefix)
 {
-    if (!devices || !device_count || !ieee_addr || *device_count < 0) {
+    if (!devices || !device_count || !ieee_addr || *device_count < 0 || short_addr == GATEWAY_SHORT_ADDR_NONE) {
         return DEVICE_SERVICE_RULES_RESULT_INVALID_ARG;
     }
 
@@ -63,17 +73,6 @@ device_service_rules_result_t device_service_rules_upsert(
             record->short_addr = short_addr;
             changed = true;
         }
-    } else {
-        /* A different device took over this short address: reuse the slot, but not the old device's name. */
-        idx = device_service_rules_find_index_by_short_addr(devices, *device_count, short_addr);
-        if (idx >= 0) {
-            memcpy(devices[idx].ieee_addr, ieee_addr, sizeof(devices[idx].ieee_addr));
-            device_rules_default_name(devices[idx].name, sizeof(devices[idx].name), default_name_prefix, short_addr);
-            changed = true;
-        }
-    }
-
-    if (idx >= 0) {
         bool name_adopted = false;
         for (int i = *device_count - 1; i > idx; i--) {
             bool same_device = memcmp(devices[i].ieee_addr, ieee_addr, sizeof(devices[i].ieee_addr)) == 0;
@@ -82,22 +81,33 @@ device_service_rules_result_t device_service_rules_upsert(
                 memcpy(devices[idx].name, devices[i].name, sizeof(devices[idx].name));
                 name_adopted = true;
             }
-            if (same_device || devices[i].short_addr == short_addr) {
+            if (same_device) {
                 device_rules_remove_at(devices, device_count, i);
                 changed = true;
             }
         }
-        for (int i = idx - 1; i >= 0; i--) {
-            if (devices[i].short_addr == short_addr) {
-                device_rules_remove_at(devices, device_count, i);
-                changed = true;
-            }
+    }
+
+    for (int i = *device_count - 1; i >= 0; i--) {
+        if (devices[i].short_addr == short_addr && memcmp(devices[i].ieee_addr, ieee_addr, sizeof(devices[i].ieee_addr)) != 0) {
+            device_rules_release_addr(devices, device_count, i, default_name_prefix);
+            changed = true;
         }
+    }
+    if (idx >= 0) {
         return changed ? DEVICE_SERVICE_RULES_RESULT_UPDATED : DEVICE_SERVICE_RULES_RESULT_NO_CHANGE;
     }
 
     if ((size_t)(*device_count) >= max_devices) {
-        return DEVICE_SERVICE_RULES_RESULT_LIMIT_REACHED;
+        /* A device in the network matters more than the name of one that is not. */
+        int spare = 0;
+        while (spare < *device_count && devices[spare].short_addr != GATEWAY_SHORT_ADDR_NONE) {
+            spare++;
+        }
+        if (spare == *device_count) {
+            return DEVICE_SERVICE_RULES_RESULT_LIMIT_REACHED;
+        }
+        device_rules_remove_at(devices, device_count, spare);
     }
 
     gateway_device_record_t *slot = &devices[*device_count];
@@ -114,22 +124,13 @@ bool device_service_rules_rename(
     uint16_t short_addr,
     const char *new_name)
 {
-    if (!devices || device_count < 0 || !new_name) {
+    int idx = device_service_rules_find_index_by_short_addr(devices, device_count, short_addr);
+    if (idx < 0 || !new_name || strcmp(devices[idx].name, new_name) == 0) {
         return false;
     }
-
-    for (int i = 0; i < device_count; i++) {
-        if (devices[i].short_addr == short_addr) {
-            if (strcmp(devices[i].name, new_name) == 0) {
-                return false;
-            }
-            strncpy(devices[i].name, new_name, sizeof(devices[i].name) - 1);
-            devices[i].name[sizeof(devices[i].name) - 1] = '\0';
-            return true;
-        }
-    }
-
-    return false;
+    strncpy(devices[idx].name, new_name, sizeof(devices[idx].name) - 1);
+    devices[idx].name[sizeof(devices[idx].name) - 1] = '\0';
+    return true;
 }
 
 int device_service_rules_find_index_by_short_addr(
@@ -137,7 +138,7 @@ int device_service_rules_find_index_by_short_addr(
     int device_count,
     uint16_t short_addr)
 {
-    if (!devices || device_count <= 0) {
+    if (!devices || device_count <= 0 || short_addr == GATEWAY_SHORT_ADDR_NONE) {
         return -1;
     }
 

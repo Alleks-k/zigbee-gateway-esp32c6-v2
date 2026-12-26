@@ -6,6 +6,11 @@
 #include "storage_partitions.h"
 #include "storage_schema.h"
 
+gateway_status_t gateway_persistence_init(void)
+{
+    return gateway_status_from_esp_err(storage_partitions_init_nvs());
+}
+
 gateway_status_t gateway_persistence_schema_init(void)
 {
     return gateway_status_from_esp_err(storage_schema_init());

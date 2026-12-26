@@ -13,10 +13,11 @@
 #include "freertos/task.h"
 #include "gateway_app_runtime.h"
 #include "gateway_events.h"
+#include "gateway_persistence_adapter.h"
 #include "gateway_status_esp.h"
 #include "gateway_zigbee_runtime.h"
 #include "http_error.h"
-#include "nvs_flash.h"
+#include "nvs.h"
 #include "state_store.h"
 #include "gateway_recovery_button.h"
 #include "web_server.h"
@@ -111,20 +112,6 @@ static void gateway_app_wait_for_fallback_ap_stop(gateway_state_handle_t gateway
     }
 }
 
-/* These two errors are permanent until the partition is erased, so failing here would mean a reboot loop. */
-static esp_err_t gateway_app_nvs_init(void)
-{
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGE(TAG, "NVS is unusable (%s): erasing it. Wi-Fi settings, passwords and device list are lost", esp_err_to_name(ret));
-        ret = nvs_flash_erase();
-        if (ret == ESP_OK) {
-            ret = nvs_flash_init();
-        }
-    }
-    return ret;
-}
-
 /*
  * A reset over USB-Serial/JTAG (flashing, opening the port) while Zigbee is running leaves the shared radio unable to
  * receive Wi-Fi. A software restart resets the radio as well. The next boot reports ESP_RST_SW, so this cannot loop.
@@ -141,7 +128,7 @@ void gateway_app_start(void)
 {
     gateway_app_recover_radio_after_usb_reset();
 
-    ESP_ERROR_CHECK(gateway_app_nvs_init());
+    ESP_ERROR_CHECK(gateway_status_to_esp_err(gateway_persistence_init()));
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 

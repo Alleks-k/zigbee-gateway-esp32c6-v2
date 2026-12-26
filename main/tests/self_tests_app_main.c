@@ -16,7 +16,6 @@
 #include "wifi_service.h"
 #include "zigbee_service.h"
 #include "device_service_lock_freertos_port.h"
-#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -69,7 +68,7 @@ void app_main(void)
     };
     device_service_params.lock_port = device_service_lock_port_freertos();
 
-    ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(gateway_status_to_esp_err(gateway_persistence_init()));
     ESP_ERROR_CHECK(gateway_status_to_esp_err(config_service_init_or_migrate()));
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());

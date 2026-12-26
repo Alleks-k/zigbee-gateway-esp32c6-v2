@@ -184,6 +184,11 @@ esp_err_t device_repository_clear(void)
     return g_stub.clear_devices_ret;
 }
 
+esp_err_t storage_partitions_init_nvs(void)
+{
+    return ESP_OK;
+}
+
 esp_err_t storage_partitions_erase_zigbee_storage(void)
 {
     return g_stub.erase_zb_storage_ret;

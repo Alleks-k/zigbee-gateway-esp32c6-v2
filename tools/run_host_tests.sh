@@ -214,4 +214,16 @@ cc -std=c11 -Wall -Wextra -Werror \
     -Wl,--wrap=calloc -Wl,--wrap=free \
     -o "${BUILD_DIR}/lqi_request_host_test"
 
+"${BUILD_DIR}/lqi_request_host_test"
+
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/tests/host/include" \
+    -I"${ROOT_DIR}/tests/host/include_idf" \
+    -I"${ROOT_DIR}/components/gateway_core_storage/include" \
+    "${ROOT_DIR}/tests/host/nvs_init_host_test.c" \
+    "${ROOT_DIR}/components/gateway_core_storage/src/storage_partitions_nvs.c" \
+    -o "${BUILD_DIR}/nvs_init_host_test"
+
+"${BUILD_DIR}/nvs_init_host_test"
+
 echo "All host tests passed."

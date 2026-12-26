@@ -1,5 +1,6 @@
 /* Runs the LQI refresh against a simulated SDK that answers, answers late, or does not call back at all. */
 #include <assert.h>
+#include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +54,7 @@ void __wrap_free(void *ptr)
 {
     if (ptr) {
         g_live_blocks--;
+        memset(ptr, 0xA5, malloc_usable_size(ptr)); /* so that a use after free is noticed */
     }
     __real_free(ptr);
 }
@@ -256,6 +258,11 @@ int main(void)
         assert(refresh(SDK_ANSWERS_LATE) == ESP_ERR_TIMEOUT);
         assert(g_live_blocks == blocks);
     }
+    assert(refresh(SDK_ANSWERS) == ESP_OK);
+
+    /* The answer arrives when no refresh is running and the memory of the old one is free. */
+    assert(refresh(SDK_ANSWERS_LATE) == ESP_ERR_TIMEOUT);
+    answer();
     assert(refresh(SDK_ANSWERS) == ESP_OK);
     assert(refresh(SDK_ANSWERS_LATE) == ESP_ERR_TIMEOUT);
     assert(refresh(SDK_HAS_NO_BUFFER) == ESP_ERR_TIMEOUT);

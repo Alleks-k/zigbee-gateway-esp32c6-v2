@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_zigbee_gateway.h"
 #include "gateway_zigbee_runtime_internal.h"
 #include <zcl/esp_zigbee_zcl_core.h>
@@ -15,6 +16,11 @@ static const char *TAG = "ZIGBEE_ON_OFF";
 /* Used until the device has told its endpoint, and for devices that cannot. */
 #define DEFAULT_ENDPOINT 1
 #define MAX_ENDPOINT 240
+/*
+ * The stack keeps an unanswered question for up to 65 s and has room for 16. When there is no room, it loses a buffer
+ * with every further one.
+ */
+#define ASK_INTERVAL_US (70 * 1000000LL)
 /* One device slot per tick, so each device is asked every 30 s with 10 slots. */
 #define POLL_TICK_MS 3000
 #define POLL_FIRST_ROUND_TICK_MS 500
@@ -112,6 +118,8 @@ static void match_done_cb(esp_zb_zdp_status_t status, uint16_t addr, uint8_t end
         /* Older lamps have the On/Off server under another profile. */
         ask_endpoint(short_addr, ANY_PROFILE_ID);
         return;
+    } else if (status != ESP_ZB_ZDP_STATUS_TIMEOUT) {
+        entry->endpoint = 0;
     }
     send_read(short_addr, on_off_endpoint(handle, short_addr));
 }
@@ -132,13 +140,15 @@ static void ask_endpoint(uint16_t short_addr, uint16_t profile_id)
     }
 }
 
-/* Read the state. If the endpoint is not certain, ask for it first. */
-static void request_state(const on_off_poll_entry_t *entry)
+/* Read the state. If the endpoint is not certain, ask for it first, but not too often. */
+static void request_state(on_off_poll_entry_t *entry)
 {
-    if (entry->endpoint_sure) {
-        send_read(entry->short_addr, entry->endpoint);
-    } else {
+    int64_t now = esp_timer_get_time();
+    if (!entry->endpoint_sure && (entry->asked_at_us == 0 || now - entry->asked_at_us >= ASK_INTERVAL_US)) {
+        entry->asked_at_us = now;
         ask_endpoint(entry->short_addr, ESP_ZB_AF_HA_PROFILE_ID);
+    } else {
+        send_read(entry->short_addr, entry->endpoint != 0 ? entry->endpoint : DEFAULT_ENDPOINT);
     }
 }
 

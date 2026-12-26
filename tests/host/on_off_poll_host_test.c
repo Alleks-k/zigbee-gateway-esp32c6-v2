@@ -3,10 +3,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_timer.h"
 #include "gateway_zigbee_runtime_internal.h"
 
 #define SECOND 1000u
 #define MAX_ALARMS 32
+#define MAX_OPEN_QUESTIONS 16
 
 typedef struct {
     uint16_t short_addr;
@@ -32,12 +34,18 @@ static int g_lamp_count;
 static int g_binds;
 static int g_report_configs;
 static int g_matches;
+static uint32_t g_question_until[MAX_OPEN_QUESTIONS];
 static bool g_match_send_fails;
 static uint8_t g_bound_endpoint;
 
 gateway_zigbee_runtime_handle_t gateway_zigbee_runtime_get_active(void)
 {
     return &g_runtime;
+}
+
+int64_t esp_timer_get_time(void)
+{
+    return (int64_t)g_now * 1000;
 }
 
 void esp_zb_scheduler_alarm(esp_zb_callback_t cb, uint8_t param, uint32_t time)
@@ -73,6 +81,17 @@ esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp
     assert(param->num_in_clusters == 1 && param->num_out_clusters == 0);
     assert(param->cluster_list[0] == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF);
     g_matches++;
+    /* The stack has room for 16 unanswered questions and keeps each for up to 65 s. */
+    int open_questions = 0;
+    int free_slot = -1;
+    for (int i = 0; i < MAX_OPEN_QUESTIONS; i++) {
+        if (g_question_until[i] > g_now) {
+            open_questions++;
+        } else {
+            free_slot = i;
+        }
+    }
+    assert(open_questions < MAX_OPEN_QUESTIONS);
     if (g_match_send_fails) {
         return ESP_ERR_NO_MEM;
     }
@@ -85,6 +104,7 @@ esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp
         cb(ESP_ZB_ZDP_STATUS_SUCCESS, match ? lamp->short_addr : 0xFFFF, match ? lamp->endpoint : 0xFF, ctx);
         return ESP_OK;
     }
+    g_question_until[free_slot] = g_now + 65 * SECOND;
     cb(ESP_ZB_ZDP_STATUS_TIMEOUT, 0xFFFF, 0xFF, ctx);
     return ESP_OK;
 }
@@ -189,6 +209,7 @@ static void set_up(int lamp_count)
     g_binds = 0;
     g_report_configs = 0;
     g_matches = 0;
+    memset(g_question_until, 0, sizeof(g_question_until));
     g_match_send_fails = false;
     g_lamp_count = lamp_count;
     assert(device_service_create_with_params(&params, &g_runtime.device_service) == GATEWAY_STATUS_OK);
@@ -360,8 +381,9 @@ static void test_endpoint_is_asked_again_if_the_device_was_off(void)
     g_lamps[0].powered = false;
     run_for(20 * SECOND);
     assert(on_off_endpoint(&g_runtime, 0x100) == 1);
+    /* Without an announce it is noticed in one of the rare rounds, with an announce at once. */
     g_lamps[0].powered = true;
-    run_for(40 * SECOND);
+    run_for(310 * SECOND);
     assert(on_off_endpoint(&g_runtime, 0x100) == 11);
     assert(shown(0x100) == GATEWAY_ON_OFF_ON);
 }
@@ -371,9 +393,50 @@ static void test_endpoint_changes_without_an_announce(void)
     set_up(1);
     run_for(10 * SECOND);
     g_lamps[0].endpoint = 11;
-    run_for(130 * SECOND);
+    run_for(160 * SECOND);
     assert(on_off_endpoint(&g_runtime, 0x100) == 11);
     assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+}
+
+static void test_questions_fit_when_all_lamps_lose_power(void)
+{
+    set_up(MAX_DEVICES);
+    run_for(10 * SECOND);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        g_lamps[i].powered = false;
+    }
+    /* The library stub checks the number of unanswered questions. */
+    run_for(3600 * SECOND);
+    assert(g_matches > MAX_DEVICES);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        g_lamps[i].powered = true;
+    }
+    run_for(31 * SECOND);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        assert(shown((uint16_t)(0x100 + i)) == GATEWAY_ON_OFF_ON);
+    }
+
+    /* The same from the start of the gateway. */
+    set_up(MAX_DEVICES);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        g_lamps[i].powered = false;
+    }
+    run_for(3600 * SECOND);
+}
+
+static void test_endpoint_is_forgotten_if_nothing_matches(void)
+{
+    set_up(1);
+    g_lamps[0].endpoint = 11;
+    run_for(10 * SECOND);
+    g_lamps[0].endpoint = 1;
+    g_lamps[0].profile_id = 0xC05E;
+    g_lamps[0].no_any_profile = true;
+    on_off_read_soon(&g_runtime, 0x100, true);
+    g_lamps[0].on = 0;
+    run_for(2 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 1);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF);
 }
 
 static void test_lamp_with_another_profile(void)
@@ -417,6 +480,8 @@ int main(void)
     test_endpoint_is_found();
     test_endpoint_is_asked_again_if_the_device_was_off();
     test_endpoint_changes_without_an_announce();
+    test_questions_fit_when_all_lamps_lose_power();
+    test_endpoint_is_forgotten_if_nothing_matches();
     test_lamp_with_another_profile();
     test_endpoint_1_is_tried_if_the_question_fails();
     printf("Host tests passed: on_off_poll_host_test\n");

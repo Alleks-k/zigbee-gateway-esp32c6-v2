@@ -18,7 +18,7 @@
 /* The stack reports a device as authorized before it sends the last key message; the announcement and binding follow. */
 #define AFTER_EXCHANGE_MS 5000
 #define MAX_JOINING 4
-/* Longer turns make Wi-Fi lose packets instead of only delaying them. */
+/* With turns of 250 ms more page loads failed. */
 #define ZIGBEE_TURN_MS 60
 #define WIFI_TURN_MS 60
 

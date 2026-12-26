@@ -782,3 +782,5 @@ input[type="text"], input[type="password"] {
 #firmwareProgress { width: 100%; margin-bottom: 12px; }
 #firmwareFile { width: 100%; }
 #firmwareState:empty { display: none; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+#confirmMessage { overflow-wrap: anywhere; }

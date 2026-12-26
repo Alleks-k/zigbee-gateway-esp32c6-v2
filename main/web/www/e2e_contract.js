@@ -295,29 +295,74 @@
         await waitFor(() => firmwareState().includes('перезапускається'), 1000, 'restart text');
         await sleep(2300);
         addResult(reloads === 0, 'the page waits while the old firmware still answers');
+        const beforeOutage = window.fetch;
+        let outagePolls = 0;
+        window.fetch = async () => { outagePolls++; throw new TypeError('Failed to fetch'); };
+        await waitFor(() => outagePolls > 0, 4000, 'poll during the outage');
+        await sleep(50);
+        addResult(reloads === 0, 'the page waits while the gateway is down');
+        window.fetch = beforeOutage;
         auth.authenticated = false; // the gateway restarted
         await waitFor(() => reloads === 1, 4000, 'reload after restart');
         addResult(true, 'the page reloads after the gateway restarts');
         auth.authenticated = true;
 
-        firmware.on_trial = true;
+        byId('firmwareBtn').click();
+        await waitFor(() => uploads.length === 4, 1000, 'fourth upload');
+        uploads[3].finish(200);
+        firmware.on_trial = true; // restarted, and another tab has already signed in
+        await waitFor(() => reloads === 2, 4000, 'reload with a session from another tab');
+        addResult(true, 'signing in from another tab does not leave the page waiting');
+
         await window.fetchFirmwareInfo();
         addResult(firmwareState().includes('перевіряється') && byId('firmwareBtn').disabled, 'a firmware on trial is announced');
         firmware.on_trial = false;
-        await window.fetchFirmwareInfo();
-        addResult(firmwareState().includes('нова прошивка працює') && !byId('firmwareBtn').disabled, 'a confirmed firmware is announced');
+        await waitFor(() => firmwareState().includes('нова прошивка працює'), 7000, 'confirmation without any action');
+        addResult(!byId('firmwareBtn').disabled, 'a confirmed firmware is announced');
 
         firmware.on_trial = true;
         await window.fetchFirmwareInfo();
-        auth.rejectNext = true; // the gateway returned to the previous firmware
+        auth.rejectNext = true;
         await window.fetchFirmwareInfo();
-        addResult(reloads === 2, 'a restart during the trial reloads the page');
+        addResult(reloads === 2, 'a 401 during the trial does not reload a page where a password may be typed');
         firmware.on_trial = false;
         firmware.returned = true;
         firmware.returned_from_version = '<b>v2</b>';
         await window.fetchFirmwareInfo();
+        addResult(firmwareState().includes('Прошивка <b>v2</b> не запрацювала'), 'a failed update is announced right after the trial');
+        firmware.returned = false;
+
+        const firmwareVersionBefore = firmware.version;
+        firmware.version = 'v2 (11111111)';
+        MockWebSocket.instances[0].onopen(); // reconnected after a restart
+        await waitFor(() => reloads === 3, 1000, 'reload after a version change');
+        addResult(true, 'an open page reloads when the gateway runs another firmware');
+        firmware.version = firmwareVersionBefore;
+
+        const beforeFailure = window.fetch;
+        let infoCalls = 0;
+        window.fetch = async (url, options) => {
+            if (String(url).endsWith('/firmware') && ++infoCalls === 1) throw new TypeError('Failed to fetch');
+            return beforeFailure(url, options);
+        };
         await window.fetchFirmwareInfo();
-        addResult(firmwareState().includes('Прошивка <b>v2</b> не запрацювала'), 'a failed update is announced');
+        await waitFor(() => infoCalls === 2, 7000, 'second info request');
+        window.fetch = beforeFailure;
+        addResult(true, 'a failed firmware request is repeated');
+
+        const changed = new File(['x'], 'esp_zigbee_gateway.bin');
+        changed.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('changed', 'NotReadableError')) });
+        await window.updateFirmware(changed);
+        await window.fetchFirmwareInfo();
+        addResult(uploads.length === 4 && firmwareState().includes('Файл змінився') && byId('firmwareFile').files.length === 0,
+            'a file rebuilt after it was chosen is explained, and the text stays');
+
+        const request = new originalXhr();
+        request.open('GET', 'index.html', false);
+        request.send();
+        const realPage = new DOMParser().parseFromString(request.responseText, 'text/html');
+        addResult(['firmwareVersion', 'firmwareState', 'firmwareFile', 'firmwareProgress', 'firmwareBtn'].every((id) => realPage.getElementById(id)),
+            'the real page has every element of the update block');
         window.XMLHttpRequest = originalXhr;
         window.confirm = originalConfirm;
 

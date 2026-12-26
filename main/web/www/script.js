@@ -51,6 +51,8 @@ let appStarted = false;
 let firmwareUpdating = false;
 let firmwareOnTrial = false;
 let firmwareTimer = null;
+let firmwareVersion = '';
+let firmwareNote = '';
 let signedOut = true;
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -418,6 +420,7 @@ function initWebSocket() {
 
     ws.onopen = () => {
         console.log('WS Connected');
+        fetchFirmwareInfo(); // шлюз міг перезапуститися з іншою прошивкою
         lastWsSeq = 0;
         wsRetryAttempt = 0;
         if (wsReconnectTimer) {
@@ -1347,7 +1350,7 @@ function saveWifiSettings() {
 /* --- Оновлення прошивки --- */
 
 const FIRMWARE_MAX_BYTES = 4 * 1024 * 1024;
-const FIRMWARE_TRIAL_POLL_MS = 5000;
+const FIRMWARE_POLL_MS = 5000;
 const FIRMWARE_RESTART_POLL_MS = 2000;
 const FIRMWARE_SLOW_RESTART_MS = 2 * 60 * 1000;
 
@@ -1360,6 +1363,7 @@ function firmwareErrorText(code) {
     case 'firmware_needs_wifi': return 'Спершу підключіть шлюз до Wi-Fi: без нього нову прошивку не можна перевірити.';
     case 'firmware_restarting': return 'Оновлення вже встановлено, шлюз перезапускається.';
     case 'unauthorized': return 'Увійдіть і спробуйте ще раз.';
+    case 'file_changed': return 'Файл змінився після вибору. Виберіть його ще раз.';
     case 'connection_lost': return 'Зв\'язок перервався. Поточна прошивка не змінилася, спробуйте ще раз.';
     default: return 'Не вдалося записати прошивку. Поточна прошивка не змінилася.';
     }
@@ -1370,14 +1374,21 @@ function reloadPage() {
 }
 
 function renderFirmwareInfo(info) {
+    // Сторінка є частиною прошивки, тому після оновлення чи відкату відкриту сторінку треба завантажити знову.
+    if (firmwareVersion && firmwareVersion !== info.version) {
+        reloadPage();
+        return;
+    }
+    firmwareVersion = info.version;
     updateElementText('firmwareVersion', `Версія: ${info.version}`);
-    let state = '';
+    let state = firmwareNote;
     if (info.on_trial) {
-        state = 'Нова прошивка перевіряється, це триває від однієї до п\'яти хвилин. Не вимикайте і не перезапускайте шлюз: інакше повернеться попередня.';
-    } else if (firmwareOnTrial) {
-        state = 'Оновлення завершено, нова прошивка працює.';
+        state = 'Нова прошивка перевіряється, це триває від однієї до п\'яти хвилин. Не вимикайте й не перезапускайте шлюз і не змінюйте його Wi-Fi: інакше повернеться попередня.';
     } else if (info.returned) {
         state = `Прошивка ${info.returned_from_version} не запрацювала, тому шлюз повернувся до попередньої.`;
+    } else if (firmwareOnTrial) {
+        firmwareNote = 'Оновлення завершено, нова прошивка працює.';
+        state = firmwareNote;
     }
     updateElementText('firmwareState', state);
     firmwareOnTrial = !!info.on_trial;
@@ -1385,29 +1396,36 @@ function renderFirmwareInfo(info) {
 }
 
 async function fetchFirmwareInfo() {
-    clearTimeout(firmwareTimer);
+    if (firmwareUpdating) return;
+    let failed = false;
     try {
         const resp = await requestJson(apiUrl('/firmware'));
         if (firmwareUpdating) return;
         renderFirmwareInfo(resp.data);
     } catch (err) {
         console.error('Firmware info error:', err);
-        // Сесія зникла під час перевірки: шлюз перезапустився, і сторінка могла повернутися до попередньої версії.
-        if (firmwareOnTrial && err.code === 'unauthorized') {
-            reloadPage();
-            return;
-        }
+        failed = err.code !== 'unauthorized';
     }
-    if (firmwareOnTrial) firmwareTimer = setTimeout(fetchFirmwareInfo, FIRMWARE_TRIAL_POLL_MS);
+    clearTimeout(firmwareTimer);
+    if (!signedOut && (firmwareOnTrial || failed)) firmwareTimer = setTimeout(fetchFirmwareInfo, FIRMWARE_POLL_MS);
 }
 
-function sendFirmware(file, onProgress) {
+function firmwareError(code) {
+    const err = new Error(firmwareErrorText(code));
+    err.code = code;
+    return err;
+}
+
+async function sendFirmware(file, onProgress) {
+    try {
+        // Файл, який після вибору перезібрали, браузер не читає і повідомляє про це як про обрив зв'язку.
+        await file.slice(0, 1).arrayBuffer();
+    } catch (_) {
+        document.getElementById('firmwareFile').value = '';
+        throw firmwareError('file_changed');
+    }
     return new Promise((resolve, reject) => {
-        const fail = (code) => {
-            const err = new Error(firmwareErrorText(code));
-            err.code = code;
-            reject(err);
-        };
+        const fail = (code) => reject(firmwareError(code));
         // fetch не повідомляє, скільки вже надіслано.
         const xhr = new XMLHttpRequest();
         xhr.open('POST', apiUrl('/firmware'));
@@ -1431,17 +1449,21 @@ function sendFirmware(file, onProgress) {
     });
 }
 
-/** Сесії живуть у пам'яті шлюзу, тому відповідь «не ввійшли» означає, що він уже перезапустився. */
+/** Чекає, доки шлюз перезапуститься: зникла сесія, інша версія або прошивка на перевірці. */
 async function waitForFirmwareRestart() {
     const startedAt = Date.now();
     for (;;) {
         await sleep(FIRMWARE_RESTART_POLL_MS);
         try {
-            const resp = await requestJson(apiUrl('/auth/status'));
-            if (!resp.data.authenticated) return;
-        } catch (_) { /* шлюз іще не відповідає */ }
-        if (Date.now() - startedAt > FIRMWARE_SLOW_RESTART_MS) {
-            updateElementText('firmwareState', 'Шлюз ще не відповідає. Якщо нова прошивка не працює, за кілька хвилин він сам повернеться до попередньої.');
+            const auth = await requestJson(apiUrl('/auth/status'));
+            if (!auth.data.authenticated) return;
+            // Увійти могли з іншої вкладки: сесія в них спільна.
+            const info = (await requestJson(apiUrl('/firmware'))).data;
+            if (info.on_trial || info.returned || info.version !== firmwareVersion) return;
+        } catch (_) {
+            if (Date.now() - startedAt > FIRMWARE_SLOW_RESTART_MS) {
+                updateElementText('firmwareState', 'Шлюз ще не відповідає. Якщо нова прошивка не працює, за кілька хвилин він сам повернеться до попередньої.');
+            }
         }
     }
 }
@@ -1451,6 +1473,7 @@ async function updateFirmware(file) {
     firmwareUpdating = true;
     clearTimeout(firmwareTimer);
     setButtonBusy('firmwareBtn', true);
+    firmwareNote = '';
     progress.value = 0;
     progress.style.display = 'block';
     updateElementText('firmwareState', 'Надсилання файлу. Не закривайте сторінку.');
@@ -1461,9 +1484,12 @@ async function updateFirmware(file) {
         });
         updateElementText('firmwareState', 'Прошивку записано, шлюз перезапускається. Після цього увійдіть знову.');
         await waitForFirmwareRestart();
-        reloadPage();
+        // Не заважати, якщо вже вводять пароль: після входу сторінка сама помітить іншу версію.
+        if (signedOut) checkAuth();
+        else reloadPage();
     } catch (err) {
-        updateElementText('firmwareState', err.message);
+        firmwareNote = err.message;
+        updateElementText('firmwareState', firmwareNote);
         if (err.code === 'unauthorized') checkAuth();
     } finally {
         progress.style.display = 'none';
@@ -1480,7 +1506,8 @@ function chooseFirmware() {
     }
     // Шлюз обриває з'єднання на завеликому файлі, тож пояснення від нього не дійде.
     if (file.size > FIRMWARE_MAX_BYTES) {
-        updateElementText('firmwareState', firmwareErrorText('firmware_too_large'));
+        firmwareNote = firmwareErrorText('firmware_too_large');
+        updateElementText('firmwareState', firmwareNote);
         return;
     }
     showConfirm(`Оновити прошивку з файлу ${file.name}? Шлюз перезапуститься.`, () => updateFirmware(file));

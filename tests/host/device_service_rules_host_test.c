@@ -187,6 +187,62 @@ static void test_saved_duplicates_are_merged(void)
     }
 }
 
+static void put(gateway_device_record_t *record, uint16_t short_addr, uint8_t ieee_seed, const char *name)
+{
+    memset(record, 0, sizeof(*record));
+    record->short_addr = short_addr;
+    set_ieee(record->ieee_addr, ieee_seed);
+    strcpy(record->name, name);
+}
+
+static void test_merge_duplicates(void)
+{
+    gateway_device_record_t devices[6];
+    int count = 0;
+    assert(!device_service_rules_merge_duplicates(devices, &count, "Device"));
+
+    /* Nothing to merge: also a device without an address stays as it is. */
+    put(&devices[0], 0x0001, 0x10, "Kitchen");
+    put(&devices[1], GATEWAY_SHORT_ADDR_NONE, 0x20, "Hall");
+    count = 2;
+    assert(!device_service_rules_merge_duplicates(devices, &count, "Device"));
+    assert(count == 2 && devices[1].short_addr == GATEWAY_SHORT_ADDR_NONE);
+
+    /* Three records of one device among others: the newest address and the user's name win. */
+    put(&devices[0], 0x0001, 0x10, "Kitchen");
+    put(&devices[1], 0x0002, 0x20, "Device 0x0002");
+    put(&devices[2], 0x0003, 0x10, "Device 0x0003");
+    put(&devices[3], 0x0004, 0x30, "Hall");
+    put(&devices[4], 0x0005, 0x10, "Device 0x0005");
+    count = 5;
+    assert(device_service_rules_merge_duplicates(devices, &count, "Device"));
+    assert(count == 3);
+    assert(devices[0].short_addr == 0x0005 && strcmp(devices[0].name, "Kitchen") == 0);
+    assert(devices[1].short_addr == 0x0002 && strcmp(devices[1].name, "Device 0x0002") == 0);
+    assert(devices[2].short_addr == 0x0004 && strcmp(devices[2].name, "Hall") == 0);
+    assert(!device_service_rules_merge_duplicates(devices, &count, "Device"));
+
+    /* Two devices with one address: the newer record has it. */
+    put(&devices[0], 0x0001, 0x10, "Kitchen");
+    put(&devices[1], 0x0001, 0x20, "Hall");
+    count = 2;
+    assert(device_service_rules_merge_duplicates(devices, &count, "Device"));
+    assert(count == 2);
+    assert(devices[0].short_addr == GATEWAY_SHORT_ADDR_NONE && strcmp(devices[0].name, "Kitchen") == 0);
+    assert(devices[1].short_addr == 0x0001 && strcmp(devices[1].name, "Hall") == 0);
+
+    /* Both at once. */
+    put(&devices[0], 0x0001, 0x10, "Kitchen");
+    put(&devices[1], 0x0002, 0x20, "Hall");
+    put(&devices[2], 0x0002, 0x10, "Device 0x0002");
+    put(&devices[3], 0x0001, 0x20, "Device 0x0001");
+    count = 4;
+    assert(device_service_rules_merge_duplicates(devices, &count, "Device"));
+    assert(count == 2);
+    assert(devices[0].short_addr == 0x0002 && strcmp(devices[0].name, "Kitchen") == 0);
+    assert(devices[1].short_addr == 0x0001 && strcmp(devices[1].name, "Hall") == 0);
+}
+
 static void test_upsert_limit_and_fallback_prefix(void)
 {
     gateway_device_record_t devices[1] = {0};
@@ -258,6 +314,7 @@ int main(void)
     test_short_addr_taken_over_by_another_device();
     test_full_list_drops_a_device_without_an_address();
     test_saved_duplicates_are_merged();
+    test_merge_duplicates();
     test_upsert_limit_and_fallback_prefix();
     test_rename_and_find();
     test_delete_compacts_array();

@@ -5,8 +5,6 @@
 
 #include "device_service_rules.h"
 
-static const char *s_default_device_name_prefix = "Пристрій";
-
 static gateway_status_t device_service_lock_ensure(device_service_handle_t handle)
 {
     if (!handle) {
@@ -203,7 +201,7 @@ gateway_status_t device_service_add_with_ieee(device_service_handle_t handle, ui
     memcpy(snapshot, handle->devices, sizeof(snapshot));
 
     device_service_rules_result_t upsert_result = device_service_rules_upsert(
-        handle->devices, &handle->device_count, MAX_DEVICES, addr, ieee, s_default_device_name_prefix);
+        handle->devices, &handle->device_count, MAX_DEVICES, addr, ieee, DEVICE_SERVICE_DEFAULT_NAME_PREFIX);
     switch (upsert_result) {
     case DEVICE_SERVICE_RULES_RESULT_ADDED:
     case DEVICE_SERVICE_RULES_RESULT_UPDATED:

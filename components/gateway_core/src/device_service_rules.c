@@ -118,6 +118,30 @@ device_service_rules_result_t device_service_rules_upsert(
     return DEVICE_SERVICE_RULES_RESULT_ADDED;
 }
 
+bool device_service_rules_merge_duplicates(
+    gateway_device_record_t *devices,
+    int *device_count,
+    const char *default_name_prefix)
+{
+    if (!devices || !device_count) {
+        return false;
+    }
+
+    /* From the newest record, because its address is the current one. Start over when records have moved. */
+    bool changed = false;
+    int i = *device_count - 1;
+    while (i >= 0) {
+        gateway_device_record_t record = devices[i];
+        if (device_service_rules_upsert(devices, device_count, (size_t)*device_count, record.short_addr, record.ieee_addr,
+                                        default_name_prefix) == DEVICE_SERVICE_RULES_RESULT_UPDATED) {
+            changed = true;
+            i = *device_count;
+        }
+        i--;
+    }
+    return changed;
+}
+
 bool device_service_rules_rename(
     gateway_device_record_t *devices,
     int device_count,

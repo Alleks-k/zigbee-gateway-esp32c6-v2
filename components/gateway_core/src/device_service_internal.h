@@ -4,6 +4,8 @@
 
 #include "gateway_status.h"
 
+#define DEVICE_SERVICE_DEFAULT_NAME_PREFIX "Пристрій"
+
 /* Kept in RAM only and matched by IEEE address, so it survives a short address change. */
 typedef struct {
     gateway_ieee_addr_t ieee_addr;

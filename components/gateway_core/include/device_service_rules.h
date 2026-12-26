@@ -22,6 +22,12 @@ device_service_rules_result_t device_service_rules_upsert(
     const gateway_ieee_addr_t ieee_addr,
     const char *default_name_prefix);
 
+/* Apply the same rules to a list saved by earlier firmware. Returns true if the list changed. */
+bool device_service_rules_merge_duplicates(
+    gateway_device_record_t *devices,
+    int *device_count,
+    const char *default_name_prefix);
+
 bool device_service_rules_rename(
     gateway_device_record_t *devices,
     int device_count,

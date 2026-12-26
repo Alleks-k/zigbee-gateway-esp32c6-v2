@@ -13,8 +13,9 @@ typedef struct {
     bool powered;
     uint8_t on;
     uint8_t endpoint;
-    uint8_t second_endpoint;
+    uint16_t profile_id;
     bool no_descriptors;
+    bool no_any_profile;
     int lost_reads;
     int reads;
 } lamp_t;
@@ -66,24 +67,23 @@ void esp_zb_get_long_address(esp_zb_ieee_addr_t addr)
     memset(addr, 9, sizeof(esp_zb_ieee_addr_t));
 }
 
-/* A lamp without this descriptor service answers only to reads. */
+/* As in the library: one call with the first match; no match is a success with endpoint 0xFF; no answer a timeout. */
 esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp_zb_zdo_match_desc_callback_t cb, void *ctx)
 {
     assert(param->num_in_clusters == 1 && param->num_out_clusters == 0);
-    assert(param->cluster_list[0] == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF && param->profile_id == ESP_ZB_AF_HA_PROFILE_ID);
+    assert(param->cluster_list[0] == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF);
     g_matches++;
     if (g_match_send_fails) {
         return ESP_ERR_NO_MEM;
     }
     for (int i = 0; i < g_lamp_count; i++) {
         lamp_t *lamp = &g_lamps[i];
-        if (lamp->short_addr == param->dst_nwk_addr && lamp->powered && !lamp->no_descriptors) {
-            cb(ESP_ZB_ZDP_STATUS_SUCCESS, lamp->short_addr, lamp->endpoint, ctx);
-            if (lamp->second_endpoint) {
-                cb(ESP_ZB_ZDP_STATUS_SUCCESS, lamp->short_addr, lamp->second_endpoint, ctx);
-            }
-            return ESP_OK;
+        if (lamp->short_addr != param->dst_nwk_addr || !lamp->powered || lamp->no_descriptors) {
+            continue;
         }
+        bool match = param->profile_id == lamp->profile_id || (param->profile_id == 0xFFFF && !lamp->no_any_profile);
+        cb(ESP_ZB_ZDP_STATUS_SUCCESS, match ? lamp->short_addr : 0xFFFF, match ? lamp->endpoint : 0xFF, ctx);
+        return ESP_OK;
     }
     cb(ESP_ZB_ZDP_STATUS_TIMEOUT, 0xFFFF, 0xFF, ctx);
     return ESP_OK;
@@ -194,7 +194,7 @@ static void set_up(int lamp_count)
     assert(device_service_create_with_params(&params, &g_runtime.device_service) == GATEWAY_STATUS_OK);
     assert(device_service_init(g_runtime.device_service) == GATEWAY_STATUS_OK);
     for (int i = 0; i < lamp_count; i++) {
-        g_lamps[i] = (lamp_t){.short_addr = (uint16_t)(0x100 + i), .powered = true, .on = 1, .endpoint = 1};
+        g_lamps[i] = (lamp_t){.short_addr = (uint16_t)(0x100 + i), .powered = true, .on = 1, .endpoint = 1, .profile_id = ESP_ZB_AF_HA_PROFILE_ID};
         add_to_list(i, g_lamps[i].short_addr);
     }
     on_off_poll_start(&g_runtime);
@@ -330,7 +330,6 @@ static void test_endpoint_is_found(void)
 {
     set_up(2);
     g_lamps[0].endpoint = 11;
-    g_lamps[0].second_endpoint = 12;
     assert(on_off_endpoint(&g_runtime, 0x100) == 1);
     run_for(10 * SECOND);
     assert(on_off_endpoint(&g_runtime, 0x100) == 11);
@@ -348,6 +347,7 @@ static void test_endpoint_is_found(void)
     /* After a new join the endpoint may be different. */
     g_lamps[0].endpoint = 5;
     on_off_read_soon(&g_runtime, 0x100, true);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 11);
     run_for(2 * SECOND);
     assert(on_off_endpoint(&g_runtime, 0x100) == 5);
     assert(g_bound_endpoint == 5);
@@ -364,6 +364,31 @@ static void test_endpoint_is_asked_again_if_the_device_was_off(void)
     run_for(40 * SECOND);
     assert(on_off_endpoint(&g_runtime, 0x100) == 11);
     assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+}
+
+static void test_endpoint_changes_without_an_announce(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_lamps[0].endpoint = 11;
+    run_for(130 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 11);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+}
+
+static void test_lamp_with_another_profile(void)
+{
+    set_up(2);
+    g_lamps[0].endpoint = 11;
+    g_lamps[0].profile_id = 0xC05E;
+    /* This one never matches, but it works on endpoint 1. */
+    g_lamps[1].profile_id = 0xC05E;
+    g_lamps[1].no_any_profile = true;
+    run_for(10 * SECOND);
+    assert(on_off_endpoint(&g_runtime, 0x100) == 11);
+    assert(on_off_endpoint(&g_runtime, 0x101) == 1);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON && shown(0x101) == GATEWAY_ON_OFF_ON);
+    assert(g_matches == 4);
 }
 
 static void test_endpoint_1_is_tried_if_the_question_fails(void)
@@ -391,6 +416,8 @@ int main(void)
     test_devices_that_never_answer_are_asked_rarely();
     test_endpoint_is_found();
     test_endpoint_is_asked_again_if_the_device_was_off();
+    test_endpoint_changes_without_an_announce();
+    test_lamp_with_another_profile();
     test_endpoint_1_is_tried_if_the_question_fails();
     printf("Host tests passed: on_off_poll_host_test\n");
     return 0;

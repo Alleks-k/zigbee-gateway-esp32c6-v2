@@ -14,6 +14,7 @@ static const char *TAG = "ZIGBEE_ON_OFF";
 
 /* Used until the device has told its endpoint, and for devices that cannot. */
 #define DEFAULT_ENDPOINT 1
+#define MAX_ENDPOINT 240
 /* One device slot per tick, so each device is asked every 30 s with 10 slots. */
 #define POLL_TICK_MS 3000
 #define POLL_FIRST_ROUND_TICK_MS 500
@@ -88,41 +89,56 @@ static void send_read(uint16_t short_addr, uint8_t endpoint)
     esp_zb_zcl_read_attr_cmd_req(&req);
 }
 
-/* Called once for every matching endpoint, or with an error if there is none or the device does not answer. */
+#define ANY_PROFILE_ID 0xFFFF
+
+static void ask_endpoint(uint16_t short_addr, uint16_t profile_id);
+
+/* The library reports the first matching endpoint. Without a match the status can be a success with endpoint 0xFF. */
 static void match_done_cb(esp_zb_zdp_status_t status, uint16_t addr, uint8_t endpoint, void *ctx)
 {
-    (void)addr; /* not valid after an error */
-    uint16_t short_addr = (uint16_t)(uintptr_t)ctx;
+    (void)addr; /* valid only with a match */
+    uint16_t short_addr = (uint16_t)((uintptr_t)ctx & 0xFFFF);
+    uint16_t profile_id = (uint16_t)((uintptr_t)ctx >> 16);
     gateway_zigbee_runtime_handle_t handle = gateway_zigbee_runtime_get_active();
     on_off_poll_entry_t *entry = handle ? find_poll_entry(handle, short_addr) : NULL;
-    if (!entry || entry->endpoint != 0) {
-        /* The first endpoint counts. */
+    if (!entry || entry->endpoint_sure) {
         return;
     }
-    if (status == ESP_ZB_ZDP_STATUS_SUCCESS) {
+    if (status == ESP_ZB_ZDP_STATUS_SUCCESS && endpoint >= 1 && endpoint <= MAX_ENDPOINT) {
         entry->endpoint = endpoint;
+        entry->endpoint_sure = true;
         ESP_LOGI(TAG, "Device 0x%04x has On/Off on endpoint %u", short_addr, endpoint);
+    } else if (status != ESP_ZB_ZDP_STATUS_TIMEOUT && profile_id != ANY_PROFILE_ID) {
+        /* Older lamps have the On/Off server under another profile. */
+        ask_endpoint(short_addr, ANY_PROFILE_ID);
+        return;
     }
     send_read(short_addr, on_off_endpoint(handle, short_addr));
 }
 
-/* Read the state. If the endpoint is not known yet, ask for it first. */
-static void request_state(const on_off_poll_entry_t *entry)
+static void ask_endpoint(uint16_t short_addr, uint16_t profile_id)
 {
-    if (entry->endpoint != 0) {
-        send_read(entry->short_addr, entry->endpoint);
-        return;
-    }
     uint16_t cluster = ESP_ZB_ZCL_CLUSTER_ID_ON_OFF;
     esp_zb_zdo_match_desc_req_param_t req = {
-        .dst_nwk_addr = entry->short_addr,
-        .addr_of_interest = entry->short_addr,
-        .profile_id = ESP_ZB_AF_HA_PROFILE_ID,
+        .dst_nwk_addr = short_addr,
+        .addr_of_interest = short_addr,
+        .profile_id = profile_id,
         .num_in_clusters = 1,
         .cluster_list = &cluster,
     };
-    if (esp_zb_zdo_match_cluster(&req, match_done_cb, (void *)(uintptr_t)entry->short_addr) != ESP_OK) {
-        send_read(entry->short_addr, DEFAULT_ENDPOINT);
+    void *ctx = (void *)(((uintptr_t)profile_id << 16) | short_addr);
+    if (esp_zb_zdo_match_cluster(&req, match_done_cb, ctx) != ESP_OK) {
+        send_read(short_addr, on_off_endpoint(gateway_zigbee_runtime_get_active(), short_addr));
+    }
+}
+
+/* Read the state. If the endpoint is not certain, ask for it first. */
+static void request_state(const on_off_poll_entry_t *entry)
+{
+    if (entry->endpoint_sure) {
+        send_read(entry->short_addr, entry->endpoint);
+    } else {
+        ask_endpoint(entry->short_addr, ESP_ZB_AF_HA_PROFILE_ID);
     }
 }
 
@@ -193,7 +209,8 @@ void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_add
         return;
     }
     if (joined) {
-        *entry = (on_off_poll_entry_t){.short_addr = short_addr};
+        /* It may have new firmware, but most likely the endpoint is the same. */
+        *entry = (on_off_poll_entry_t){.short_addr = short_addr, .endpoint = entry->endpoint};
     }
     uint8_t index = (uint8_t)(entry - handle->on_off_poll);
     esp_zb_scheduler_alarm_cancel(read_soon_cb, index);
@@ -221,6 +238,7 @@ static void poll_tick_cb(uint8_t param)
         return;
     }
     if (entry->unanswered >= MAX_UNANSWERED) {
+        entry->endpoint_sure = false;
         /* The state can be known even if the device has not answered since it joined: it may have lost power again. */
         if (device_service_get_on_off(handle->device_service, entry->short_addr) != GATEWAY_ON_OFF_UNKNOWN) {
             ESP_LOGW(TAG, "Device 0x%04x stopped answering", entry->short_addr);
@@ -265,6 +283,7 @@ void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zc
         return;
     }
     entry->endpoint = src_endpoint;
+    entry->endpoint_sure = true;
     entry->unanswered = 0;
     if (!entry->responsive) {
         entry->responsive = true;

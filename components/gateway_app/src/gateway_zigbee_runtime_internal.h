@@ -16,7 +16,8 @@
 
 typedef struct {
     uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
-    uint8_t endpoint;    /* the one with the On/Off server, 0 until found */
+    uint8_t endpoint;    /* the one with the On/Off server, 0 if not known */
+    bool endpoint_sure;  /* false: ask the device, meanwhile use the endpoint above */
     bool responsive;     /* answered an On/Off read since it was last seen joining */
     uint8_t unanswered;
 } on_off_poll_entry_t;

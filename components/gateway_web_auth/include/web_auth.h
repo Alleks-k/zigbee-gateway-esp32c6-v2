@@ -65,13 +65,14 @@ typedef struct {
 typedef struct web_auth *web_auth_handle_t;
 
 typedef struct {
-    uint64_t address;   /* any stable id of the client, such as its IP address */
-    const char *device; /* device token from an earlier sign-in, or NULL */
+    uint64_t address;    /* any stable id of the client, such as its IP address */
+    const char *device;  /* device token from an earlier sign-in, or NULL */
+    const char *session; /* session token if the client is signed in, or NULL */
 } web_auth_client_t;
 
 typedef struct {
     char session[WEB_AUTH_TOKEN_LEN + 1];
-    char device[WEB_AUTH_DEVICE_LEN + 1];
+    char device[WEB_AUTH_DEVICE_LEN + 1]; /* empty if it could not be made */
 } web_auth_tokens_t;
 
 /* NULL when out of memory. An unreadable password record keeps everything locked. */
@@ -84,7 +85,8 @@ bool web_auth_is_configured(web_auth_handle_t auth);
 /*
  * Wrong passwords are counted per client, so one device that keeps guessing cannot lock out the owner. A device that
  * changes its address all the time is stopped by a limit that all clients share. A browser that signed in before shows
- * its device token and is not subject to the shared limit; the token stays valid until the password changes.
+ * its device token and is not subject to the shared limit; the token stays valid until the password changes. The same
+ * holds for a client with a valid session. Both are counted by their token, whatever their address.
  * Returns the remaining wait, 0 when attempts are allowed.
  */
 uint32_t web_auth_retry_after_s(web_auth_handle_t auth, const web_auth_client_t *client);
@@ -93,9 +95,7 @@ uint32_t web_auth_retry_after_s(web_auth_handle_t auth, const web_auth_client_t 
 web_auth_result_t web_auth_setup(web_auth_handle_t auth, const char *password, web_auth_tokens_t *out);
 web_auth_result_t web_auth_login(web_auth_handle_t auth, const web_auth_client_t *client, const char *password,
                                  web_auth_tokens_t *out);
-/*
- * Also signs out every other session. Only for a client with a valid session, so the shared limit does not apply.
- */
+/* Also signs out every other session. */
 web_auth_result_t web_auth_change_password(web_auth_handle_t auth, const web_auth_client_t *client,
                                            const char *old_password, const char *new_password, web_auth_tokens_t *out);
 

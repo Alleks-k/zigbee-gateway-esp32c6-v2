@@ -67,13 +67,19 @@ static uint64_t client_id(httpd_req_t *req)
 typedef struct {
     web_auth_client_t client;
     char device[WEB_AUTH_DEVICE_LEN + 1];
+    char session[WEB_AUTH_TOKEN_LEN + 1];
 } request_client_t;
 
 static const web_auth_client_t *read_client(httpd_req_t *req, request_client_t *out)
 {
     size_t size = sizeof(out->device);
     bool has_device = httpd_req_get_cookie_val(req, DEVICE_COOKIE, out->device, &size) == ESP_OK;
-    out->client = (web_auth_client_t){.address = client_id(req), .device = has_device ? out->device : NULL};
+    bool has_session = read_session_token(req, out->session);
+    out->client = (web_auth_client_t){
+        .address = client_id(req),
+        .device = has_device ? out->device : NULL,
+        .session = has_session ? out->session : NULL,
+    };
     return &out->client;
 }
 
@@ -149,10 +155,12 @@ static esp_err_t send_result(httpd_req_t *req, web_auth_result_t result, const w
         char device[160];
         snprintf(session, sizeof(session), SESSION_COOKIE "=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict",
                  tokens->session, COOKIE_MAX_AGE_S);
+        httpd_resp_set_hdr(req, "Set-Cookie", session);
         snprintf(device, sizeof(device), DEVICE_COOKIE "=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict",
                  tokens->device, COOKIE_MAX_AGE_S);
-        httpd_resp_set_hdr(req, "Set-Cookie", session);
-        httpd_resp_set_hdr(req, "Set-Cookie", device);
+        if (tokens->device[0] != '\0') {
+            httpd_resp_set_hdr(req, "Set-Cookie", device);
+        }
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
         return http_success_send(req, "Signed in");
     }

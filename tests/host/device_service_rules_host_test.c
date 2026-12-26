@@ -222,6 +222,14 @@ static void test_merge_duplicates(void)
     assert(devices[2].short_addr == 0x0004 && strcmp(devices[2].name, "Hall") == 0);
     assert(!device_service_rules_merge_duplicates(devices, &count, "Device"));
 
+    /* Records of one device next to each other. */
+    for (int i = 0; i < 3; i++) {
+        put(&devices[i], (uint16_t)(0x0001 + i), 0x10, i == 0 ? "Kitchen" : "Other");
+    }
+    count = 3;
+    assert(device_service_rules_merge_duplicates(devices, &count, "Device"));
+    assert(count == 1 && devices[0].short_addr == 0x0003 && strcmp(devices[0].name, "Other") == 0);
+
     /* Two devices with one address: the newer record has it. */
     put(&devices[0], 0x0001, 0x10, "Kitchen");
     put(&devices[1], 0x0001, 0x20, "Hall");

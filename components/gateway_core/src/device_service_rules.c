@@ -127,7 +127,7 @@ bool device_service_rules_merge_duplicates(
         return false;
     }
 
-    /* From the newest record, because its address is the current one. Start over when records have moved. */
+    /* From the newest record: its address is most likely the current one. Start over when records have moved. */
     bool changed = false;
     int i = *device_count - 1;
     while (i >= 0) {

@@ -226,4 +226,12 @@ cc -std=c11 -Wall -Wextra -Werror \
 
 "${BUILD_DIR}/nvs_init_host_test"
 
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/components/gateway_app/src" \
+    "${ROOT_DIR}/tests/host/update_rules_host_test.c" \
+    "${ROOT_DIR}/components/gateway_app/src/gateway_update_rules.c" \
+    -o "${BUILD_DIR}/update_rules_host_test"
+
+"${BUILD_DIR}/update_rules_host_test"
+
 echo "All host tests passed."

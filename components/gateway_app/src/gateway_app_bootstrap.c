@@ -14,6 +14,7 @@
 #include "gateway_events.h"
 #include "gateway_persistence_adapter.h"
 #include "gateway_status_esp.h"
+#include "gateway_update_check.h"
 #include "gateway_zigbee_runtime.h"
 #include "http_error.h"
 #include "nvs.h"
@@ -126,6 +127,7 @@ static void gateway_app_recover_radio_after_usb_reset(void)
 void gateway_app_start(void)
 {
     gateway_app_recover_radio_after_usb_reset();
+    ESP_ERROR_CHECK(gateway_update_check_start());
 
     ESP_ERROR_CHECK(gateway_status_to_esp_err(gateway_persistence_init()));
     ESP_ERROR_CHECK(esp_netif_init());
@@ -137,6 +139,7 @@ void gateway_app_start(void)
     gateway_app_runtime_destroy(&s_runtime_handles);
     ESP_ERROR_CHECK(gateway_app_runtime_create(&s_runtime_handles));
     gateway_state_set_now_ms_provider(s_runtime_handles.gateway_state, gateway_app_now_ms_provider);
+    gateway_update_check_set_state(s_runtime_handles.gateway_state);
     ESP_ERROR_CHECK(gateway_app_attach_device_events(s_runtime_handles.device_service));
 
     esp_err_t button_ret = gateway_recovery_button_start();

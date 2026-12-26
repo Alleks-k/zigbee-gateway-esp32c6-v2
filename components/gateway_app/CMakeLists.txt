@@ -3,6 +3,8 @@ idf_component_register(
         "src/gateway_app_bootstrap.c"
         "src/gateway_app_runtime.c"
         "src/gateway_recovery_button.c"
+        "src/gateway_update_check.c"
+        "src/gateway_update_rules.c"
         "src/gateway_zigbee_runtime_bootstrap.c"
         "src/gateway_zigbee_runtime_signals.c"
         "src/gateway_zigbee_runtime_on_off.c"
@@ -26,6 +28,8 @@ idf_component_register(
         gateway_web
         gateway_web_ws
     PRIV_REQUIRES
+        app_update
+        lwip
         esp_timer
         esp_coex
         ieee802154

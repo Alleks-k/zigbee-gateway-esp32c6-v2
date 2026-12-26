@@ -107,6 +107,15 @@ Factory reset is grouped and reported:
 
 Response reports per-group status in JSON `details`.
 
+## Firmware Update Contract
+
+- Two slots (`ota_0`, `ota_1`) and `otadata`; the web page is part of the image.
+- The first start after an update is a trial. `gateway_update_check` keeps the firmware after Wi-Fi, Zigbee and the web
+  page have worked for 60 seconds without a break, and returns to the previous one if that has not happened within
+  5 minutes. Any reset during the trial also returns to the previous firmware.
+- The previous firmware must be able to read what the new one leaves in NVS. It refuses to start when the stored schema
+  version is newer than its own, so ship support for a new schema one release before the migration to it.
+
 ## Current Technical Debt
 
 1. `gateway_web_api` still has some large handler/builder files; continue mapper/use-case extraction.

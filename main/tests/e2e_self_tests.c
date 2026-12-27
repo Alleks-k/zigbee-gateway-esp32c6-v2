@@ -410,6 +410,7 @@ static void start_wifi_without_router(bool has_credentials, bool setup_mode, boo
     TEST_ASSERT_EQUAL(GATEWAY_STATUS_OK, gateway_state_get_wifi(gateway_state, &state));
     TEST_ASSERT_FALSE(state.sta_connected);
     TEST_ASSERT_EQUAL(expect_ap, state.fallback_ap_active);
+    TEST_ASSERT_EQUAL(has_credentials, state.network_saved);
 
     wifi_init_reset_ops_for_test(&wifi_runtime);
     gateway_state_destroy(gateway_state);

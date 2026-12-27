@@ -113,6 +113,8 @@
         }
     }
 
+    const originalFetch = window.fetch.bind(window);
+    const freshNotice = document.getElementById('setupNotice').cloneNode(true);
     window.WebSocket = MockWebSocket;
     window.fetch = async (url, options = {}) => {
         const method = (options.method || 'GET').toUpperCase();
@@ -493,8 +495,9 @@
             Object.assign(healthPayload.data.wifi, { fallback_ap_active: active, sta_connected: !active, network_saved: saved });
             window.fetchHealth();
             await sleep(50);
+            const shown = JSON.stringify(setupState());
             window.renderDevices([{ short_addr: 0x1001, name: 'Lamp A' }]); // a list that arrives later
-            return JSON.stringify(setupState());
+            return shown === JSON.stringify(setupState()) ? shown : 'a later device list changes the buttons';
         };
         addResult(JSON.stringify(setupState()) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'no setup notice in normal mode');
         addResult(await showSetup(true, true) === '{"notice":true,"saved":true,"locked":"true,true,true"}' &&
@@ -504,7 +507,23 @@
         addResult(controlBodies.length === sentBefore, 'no command is sent in setup mode');
         addResult(await showSetup(true, false) === '{"notice":true,"saved":false,"locked":"true,true,true"}',
             'without a saved network the page does not promise to return by itself');
+        window.resetPermitJoinButton();
+        addResult(byId('permitJoinBtn').disabled, 'the end of joining does not unlock Permit Join in setup mode');
         addResult(await showSetup(false, true) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'normal mode brings the buttons back');
+
+        const beforePermitFetch = window.fetch;
+        window.fetch = async (url, options = {}) => (/\/permit_join$/.test(String(url))
+            ? new Response('{"status":"ok"}', { status: 200 }) : beforePermitFetch(url, options));
+        window.permitJoin();
+        await waitFor(() => byId('permitJoinBtn').disabled, 1000, 'joining');
+        window.fetch = beforePermitFetch;
+        await showSetup(false, true);
+        addResult(byId('permitJoinBtn').disabled, 'a health update does not unlock Permit Join while joining');
+        window.resetPermitJoinButton();
+        addResult(!byId('permitJoinBtn').disabled, 'Permit Join is available again after joining');
+        const page = await (await originalFetch('index.html')).text();
+        addResult(new DOMParser().parseFromString(page, 'text/html').getElementById('setupNotice').isEqualNode(freshNotice),
+            'this harness has the same setup notice as the page');
 
         const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
         window.fetch = ((inner) => async (url, options = {}) => {

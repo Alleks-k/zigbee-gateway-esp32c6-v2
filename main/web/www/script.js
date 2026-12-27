@@ -693,9 +693,6 @@ function applyTempAlarmState(tempC) {
     el.classList.add('temp-ok');
 }
 
-/**
- * Допоміжна функція для безпечного оновлення тексту
- */
 /* Одне радіо: поки працює точка доступу, Zigbee вимкнено і пристрої не відповідають. */
 function applySetupMode(active, networkSaved) {
     setupMode = active;
@@ -709,6 +706,9 @@ function applySetupMode(active, networkSaved) {
     if (permitBtn) permitBtn.disabled = active || permitJoinActive;
 }
 
+/**
+ * Допоміжна функція для безпечного оновлення тексту
+ */
 function updateElementText(id, text) {
     const el = document.getElementById(id);
     if (el) el.innerText = text;

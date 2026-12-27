@@ -56,9 +56,7 @@ esp_err_t wifi_start_fallback_ap(wifi_runtime_ctx_t *ctx)
         ESP_LOGW(TAG, "esp_wifi_stop returned: %s", esp_err_to_name(stop_ret));
     }
 
-    /* Keep STA enabled when there is a network to return to; the reconnect timer in wifi_sta.c uses it. */
-    wifi_mode_t mode = ctx->has_credentials ? WIFI_MODE_APSTA : WIFI_MODE_AP;
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(mode), TAG, "Failed to set AP mode");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "Failed to set AP mode");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg), TAG, "Failed to configure AP");
 
     /* Publish before start: Wi-Fi events may be handled before esp_wifi_start() returns. */

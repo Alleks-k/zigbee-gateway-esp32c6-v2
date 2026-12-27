@@ -3,6 +3,8 @@ idf_component_register(
         "src/gateway_app_bootstrap.c"
         "src/gateway_app_runtime.c"
         "src/gateway_recovery_button.c"
+        "src/gateway_setup_mode.c"
+        "src/gateway_setup_rules.c"
         "src/gateway_update_check.c"
         "src/gateway_update_rules.c"
         "src/gateway_zigbee_runtime_bootstrap.c"

@@ -38,13 +38,6 @@
 #endif
 
 /* Fallback AP policy */
-#ifndef WIFI_AP_FALLBACK_STA_RETRY_MS
-#define WIFI_AP_FALLBACK_STA_RETRY_MS         30000
-#endif
-/* STA retries move the radio off the AP channel, so skip up to this many while someone uses the AP. */
-#ifndef WIFI_AP_FALLBACK_STA_RETRY_MAX_SKIPS
-#define WIFI_AP_FALLBACK_STA_RETRY_MAX_SKIPS  10
-#endif
 #ifndef WIFI_AP_FALLBACK_SSID_PREFIX
 #define WIFI_AP_FALLBACK_SSID_PREFIX          "ZigbeeGW-"
 #endif

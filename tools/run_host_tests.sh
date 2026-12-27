@@ -235,6 +235,14 @@ cc -std=c11 -Wall -Wextra -Werror \
 "${BUILD_DIR}/update_rules_host_test"
 
 cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/components/gateway_app/src" \
+    "${ROOT_DIR}/tests/host/setup_rules_host_test.c" \
+    "${ROOT_DIR}/components/gateway_app/src/gateway_setup_rules.c" \
+    -o "${BUILD_DIR}/setup_rules_host_test"
+
+"${BUILD_DIR}/setup_rules_host_test"
+
+cc -std=c11 -Wall -Wextra -Werror \
     -I"${ROOT_DIR}/tests/host/include" \
     -I"${ROOT_DIR}/tests/host/include_ota" \
     -I"${ROOT_DIR}/components/gateway_core_system/include" \

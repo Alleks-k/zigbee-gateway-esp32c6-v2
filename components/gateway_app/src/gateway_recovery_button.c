@@ -6,18 +6,39 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "gateway_setup_mode.h"
+#include "gateway_setup_rules.h"
+#include "gateway_update_check.h"
 
 #include <stdbool.h>
 
 #define BOOT_BUTTON_GPIO GPIO_NUM_9
 #define POLL_MS 100
-#define HOLD_MS 10000
 
 static const char *TAG = "RECOVERY_BUTTON";
+static gateway_state_handle_t s_gateway_state;
+static const wifi_runtime_ctx_t *s_wifi;
 
 static bool button_pressed(void)
 {
     return gpio_get_level(BOOT_BUTTON_GPIO) == 0;
+}
+
+static void clear_password(void)
+{
+    gateway_status_t status = config_service_clear_web_auth();
+    if (status == GATEWAY_STATUS_OK) {
+        ESP_LOGW(TAG, "Web password cleared, release the button to restart");
+    } else {
+        ESP_LOGE(TAG, "Failed to clear the web password (%d)", (int)status);
+    }
+    /* BOOT held during a reset would select download mode. */
+    while (button_pressed()) {
+        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+    }
+    if (status == GATEWAY_STATUS_OK) {
+        esp_restart();
+    }
 }
 
 static void recovery_button_task(void *arg)
@@ -26,30 +47,32 @@ static void recovery_button_task(void *arg)
     uint32_t held_ms = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
-        held_ms = button_pressed() ? held_ms + POLL_MS : 0;
-        if (held_ms < HOLD_MS) {
-            continue;
+        switch (gateway_button_step(&held_ms, button_pressed(), POLL_MS)) {
+        case GATEWAY_BUTTON_SETUP:
+            /* A restart would discard a new firmware that is still being checked. */
+            if (gateway_update_check_on_trial()) {
+                ESP_LOGW(TAG, "Setup mode is not available while a new firmware is being checked");
+            } else {
+                gateway_setup_mode_open();
+            }
+            break;
+        case GATEWAY_BUTTON_CLEAR_PASSWORD:
+            clear_password();
+            break;
+        case GATEWAY_BUTTON_NONE:
+        default:
+            break;
         }
-
-        gateway_status_t status = config_service_clear_web_auth();
-        if (status == GATEWAY_STATUS_OK) {
-            ESP_LOGW(TAG, "Web password cleared, release the button to restart");
-        } else {
-            ESP_LOGE(TAG, "Failed to clear the web password (%d)", (int)status);
+        if (held_ms == 0) {
+            gateway_setup_mode_poll(s_gateway_state, s_wifi);
         }
-        /* BOOT held during a reset would select download mode. */
-        while (button_pressed()) {
-            vTaskDelay(pdMS_TO_TICKS(POLL_MS));
-        }
-        if (status == GATEWAY_STATUS_OK) {
-            esp_restart();
-        }
-        held_ms = 0;
     }
 }
 
-esp_err_t gateway_recovery_button_start(void)
+esp_err_t gateway_recovery_button_start(gateway_state_handle_t gateway_state, const wifi_runtime_ctx_t *wifi)
 {
+    s_gateway_state = gateway_state;
+    s_wifi = wifi;
     const gpio_config_t config = {
         .pin_bit_mask = 1ULL << BOOT_BUTTON_GPIO,
         .mode = GPIO_MODE_INPUT,

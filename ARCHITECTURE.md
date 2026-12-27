@@ -51,7 +51,7 @@
 ### Network Adapter
 - `components/gateway_net`
 - Platform adapter layer for ESP-IDF networking runtime:
-  - STA/AP fallback,
+  - Wi-Fi station with background reconnects, access point for setup,
   - hostname/mDNS-related runtime support,
   - Wi-Fi scan/runtime telemetry adapter pieces.
 
@@ -106,6 +106,16 @@ Factory reset is grouped and reported:
 - Zigbee partitions (`zigbee_storage`, `zigbee_fct` when configured).
 
 Response reports per-group status in JSON `details`.
+
+## Radio Sharing Contract
+
+- The ESP32-C6 has one radio. Espressif supports a Zigbee coordinator next to a Wi-Fi station, but not next to an access
+  point, so each start serves either the access point or Zigbee (`wifi_ap_only()`). Changing the mode takes a restart.
+- The access point is used when no Wi-Fi network is saved, and in setup mode. Setup mode is opened by the BOOT button or
+  after a long time without the router; `gateway_setup_rules` holds the times. The request survives a restart in RTC
+  memory, but not a power cut.
+- Otherwise Zigbee starts after the first connection attempt (30 seconds at most), whatever its result, and the station
+  keeps trying in the background.
 
 ## Firmware Update Contract
 

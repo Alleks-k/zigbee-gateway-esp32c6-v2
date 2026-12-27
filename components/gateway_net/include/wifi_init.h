@@ -6,11 +6,14 @@
 #include "wifi_context.h"
 
 /**
- * @brief Initialize Wi-Fi STA and wait until GOT_IP
+ * @brief Start Wi-Fi: the access point if wifi_ap_only(), otherwise the station, waiting for its first connection
  *
- * @return esp_err_t
+ * @return ESP_OK once connected or once the access point is up. After an error the attempts go on in the background.
  */
 esp_err_t wifi_init_sta_and_wait(wifi_runtime_ctx_t *ctx);
+/* Whether this start serves the access point instead of connecting to the router. Known after the call above. */
+bool wifi_ap_only(const wifi_runtime_ctx_t *ctx);
+bool wifi_ap_has_clients(const wifi_runtime_ctx_t *ctx);
 void wifi_state_store_update(wifi_runtime_ctx_t *ctx);
 esp_err_t wifi_init_bind_state(wifi_runtime_ctx_t *ctx,
                                gateway_state_handle_t state_handle,

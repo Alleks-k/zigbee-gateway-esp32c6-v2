@@ -20,6 +20,7 @@
 #include "nvs.h"
 #include "state_store.h"
 #include "gateway_recovery_button.h"
+#include "gateway_setup_mode.h"
 #include "web_server.h"
 #include "wifi_init.h"
 
@@ -99,19 +100,6 @@ static esp_err_t gateway_app_attach_device_events(device_service_handle_t device
         &s_device_announce_handler);
 }
 
-/* Blocks the main task. Without saved credentials this never returns: saving them reboots the device. */
-static void gateway_app_wait_for_fallback_ap_stop(gateway_state_handle_t gateway_state)
-{
-    for (;;) {
-        gateway_wifi_state_t wifi_state = {0};
-        if (gateway_state_get_wifi(gateway_state, &wifi_state) == GATEWAY_STATUS_OK &&
-            !wifi_state.fallback_ap_active) {
-            return;
-        }
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-}
-
 /*
  * A reset over USB-Serial/JTAG (flashing, opening the port) while Zigbee is running leaves the shared radio unable to
  * receive Wi-Fi. A software restart resets the radio as well. The next boot reports ESP_RST_SW, so this cannot loop.
@@ -143,29 +131,27 @@ void gateway_app_start(void)
     gateway_update_check_set_sources(s_runtime_handles.gateway_state, s_runtime_handles.zigbee_runtime);
     ESP_ERROR_CHECK(gateway_app_attach_device_events(s_runtime_handles.device_service));
 
-    esp_err_t button_ret = gateway_recovery_button_start();
+    s_runtime_handles.wifi_runtime.setup_mode = gateway_setup_mode_take_request();
+
+    esp_err_t button_ret = gateway_recovery_button_start(s_runtime_handles.gateway_state,
+                                                         &s_runtime_handles.wifi_runtime);
     if (button_ret != ESP_OK) {
-        ESP_LOGE(TAG, "Password reset button is unavailable: %s", esp_err_to_name(button_ret));
+        ESP_LOGE(TAG, "BOOT button and automatic setup mode are unavailable: %s", esp_err_to_name(button_ret));
     }
 
     esp_err_t wifi_ret = wifi_init_sta_and_wait(&s_runtime_handles.wifi_runtime);
     if (wifi_ret != ESP_OK) {
-        ESP_LOGE(TAG,
-                 "Wi-Fi STA connection failed (%s). Continuing without network.",
+        ESP_LOGW(TAG,
+                 "Wi-Fi is not connected (%s). Continuing without it.",
                  esp_err_to_name(wifi_ret));
     }
 
     start_web_server(s_runtime_handles.ws_manager, s_runtime_handles.api_usecases);
 
-    gateway_wifi_state_t wifi_state = {0};
-    esp_err_t state_ret = gateway_status_to_esp_err(gateway_state_get_wifi(s_runtime_handles.gateway_state, &wifi_state));
-    if (state_ret != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to read Wi-Fi state: %s", esp_err_to_name(state_ret));
-    }
-    if (state_ret == ESP_OK && wifi_state.fallback_ap_active) {
-        ESP_LOGW(TAG, "Fallback AP mode active: Zigbee stack startup is postponed until STA connects");
-        gateway_app_wait_for_fallback_ap_stop(s_runtime_handles.gateway_state);
-        ESP_LOGI(TAG, "Fallback AP stopped: starting the postponed Zigbee stack");
+    if (wifi_ap_only(&s_runtime_handles.wifi_runtime)) {
+        /* One radio cannot serve an access point and a Zigbee coordinator together. */
+        ESP_LOGW(TAG, "Access point mode: Zigbee is not started until the next normal start");
+        return;
     }
 
     ESP_ERROR_CHECK(gateway_zigbee_runtime_start(s_runtime_handles.zigbee_runtime));

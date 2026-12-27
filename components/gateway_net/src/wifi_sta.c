@@ -41,19 +41,16 @@ static const char *wifi_reason_to_str(uint8_t reason)
 
 static void schedule_reconnect(wifi_runtime_ctx_t *ctx)
 {
-    if (!ctx->reconnect_timer || (!ctx->has_credentials && !ctx->driver_start_failed)) {
+    if (!ctx->reconnect_timer || (wifi_ap_only(ctx) && !ctx->driver_start_failed)) {
         return;
     }
 
-    uint32_t delay_ms = WIFI_AP_FALLBACK_STA_RETRY_MS;
-    if (!ctx->fallback_ap_active) {
-        delay_ms = WIFI_STA_RECONNECT_MIN_MS;
-        for (uint32_t i = 0; i < ctx->reconnect_attempt && delay_ms < WIFI_STA_RECONNECT_MAX_MS; i++) {
-            delay_ms *= 2;
-        }
-        if (delay_ms > WIFI_STA_RECONNECT_MAX_MS) {
-            delay_ms = WIFI_STA_RECONNECT_MAX_MS;
-        }
+    uint32_t delay_ms = WIFI_STA_RECONNECT_MIN_MS;
+    for (uint32_t i = 0; i < ctx->reconnect_attempt && delay_ms < WIFI_STA_RECONNECT_MAX_MS; i++) {
+        delay_ms *= 2;
+    }
+    if (delay_ms > WIFI_STA_RECONNECT_MAX_MS) {
+        delay_ms = WIFI_STA_RECONNECT_MAX_MS;
     }
 
     (void)esp_timer_stop(ctx->reconnect_timer);
@@ -63,8 +60,6 @@ static void schedule_reconnect(wifi_runtime_ctx_t *ctx)
     }
 }
 
-static void leave_fallback_ap(wifi_runtime_ctx_t *ctx);
-
 static esp_err_t configure_sta(wifi_runtime_ctx_t *ctx)
 {
     esp_err_t ret = esp_wifi_set_config(WIFI_IF_STA, &s_sta_config);
@@ -72,11 +67,13 @@ static esp_err_t configure_sta(wifi_runtime_ctx_t *ctx)
     return ret;
 }
 
-/* STA_START then schedules the connection. The access point is for a gateway that cannot act as a station. */
+/* For a station, STA_START then schedules the connection. */
 static esp_err_t restart_driver(wifi_runtime_ctx_t *ctx)
 {
-    esp_err_t ret = ESP_ERR_INVALID_STATE;
-    if (ctx->has_credentials) {
+    esp_err_t ret;
+    if (wifi_ap_only(ctx)) {
+        ret = wifi_start_fallback_ap(ctx);
+    } else {
         ret = esp_wifi_set_mode(WIFI_MODE_STA);
         if (ret == ESP_OK) {
             ret = configure_sta(ctx);
@@ -84,9 +81,6 @@ static esp_err_t restart_driver(wifi_runtime_ctx_t *ctx)
         if (ret == ESP_OK) {
             ret = esp_wifi_start();
         }
-    }
-    if (ret != ESP_OK) {
-        ret = wifi_start_fallback_ap(ctx);
     }
     if (ret == ESP_OK) {
         ctx->driver_start_failed = false;
@@ -115,42 +109,17 @@ static void reconnect_timer_cb(void *arg)
 {
     wifi_runtime_ctx_t *ctx = (wifi_runtime_ctx_t *)arg;
     if (ctx->sta_connected) {
-        if (ctx->fallback_ap_active) {
-            leave_fallback_ap(ctx);
-        }
         return;
     }
-    if (ctx->fallback_ap_active && ctx->ap_client_count > 0 &&
-        ctx->reconnect_skips < WIFI_AP_FALLBACK_STA_RETRY_MAX_SKIPS) {
-        ctx->reconnect_skips++;
-        schedule_reconnect(ctx);
-        return;
-    }
-
-    ctx->reconnect_skips = 0;
     ctx->reconnect_attempt++;
-    ESP_LOGI(TAG, "Reconnecting to SSID:%s (attempt %u)", ctx->active_ssid, (unsigned)ctx->reconnect_attempt);
+    ESP_LOGI(TAG, "%s (attempt %u)", wifi_ap_only(ctx) ? "Starting the access point" : "Connecting to the router",
+             (unsigned)ctx->reconnect_attempt);
     esp_err_t ret = start_connecting(ctx);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Failed to start connecting: %s", esp_err_to_name(ret));
         schedule_reconnect(ctx);
     }
     /* On success the outcome arrives as GOT_IP or STA_DISCONNECTED. */
-}
-
-static void leave_fallback_ap(wifi_runtime_ctx_t *ctx)
-{
-    esp_err_t ret = esp_wifi_set_mode(WIFI_MODE_STA);
-    if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to stop fallback AP, will retry: %s", esp_err_to_name(ret));
-        schedule_reconnect(ctx);
-        return;
-    }
-    (void)esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-    ctx->fallback_ap_active = false;
-    ctx->ap_client_count = 0;
-    wifi_state_store_update(ctx);
-    ESP_LOGI(TAG, "STA connection restored, fallback AP stopped");
 }
 
 static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
@@ -200,11 +169,9 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
         ctx->retry_num = 0;
         ctx->reconnect_attempt = 0;
-        ctx->reconnect_skips = 0;
         ctx->sta_connected = true;
-        if (ctx->fallback_ap_active) {
-            leave_fallback_ap(ctx);
-        }
+        (void)esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+        (void)esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
         wifi_state_store_update(ctx);
         if (ctx->wifi_event_group) {
             xEventGroupSetBits(ctx->wifi_event_group, WIFI_CONNECTED_BIT);
@@ -250,59 +217,10 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     ctx->sta_configured = false;
     ctx->driver_start_failed = false;
     ctx->reconnect_attempt = 0;
-    ctx->reconnect_skips = 0;
     ctx->ap_client_count = 0;
     ctx->instance_any_id = NULL;
     ctx->instance_got_ip = NULL;
     wifi_state_store_update(ctx);
-
-    if (!ctx->reconnect_timer) {
-        const esp_timer_create_args_t timer_args = {
-            .callback = reconnect_timer_cb,
-            .arg = ctx,
-            .name = "wifi_reconnect",
-        };
-        ESP_RETURN_ON_ERROR(esp_timer_create(&timer_args, &ctx->reconnect_timer), TAG,
-                            "Failed to create Wi-Fi reconnect timer");
-    }
-
-    ctx->wifi_event_group = xEventGroupCreate();
-    ESP_RETURN_ON_FALSE(ctx->wifi_event_group != NULL, ESP_ERR_NO_MEM, TAG, "Failed to create Wi-Fi event group");
-
-    esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    if (!sta_netif) {
-        sta_netif = esp_netif_create_default_wifi_sta();
-    }
-    ESP_RETURN_ON_FALSE(sta_netif != NULL, ESP_FAIL, TAG, "Failed to create default Wi-Fi STA netif");
-
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    esp_err_t ret = esp_wifi_init(&cfg);
-    if (ret != ESP_OK && ret != ESP_ERR_WIFI_INIT_STATE) {
-        ESP_LOGE(TAG, "esp_wifi_init failed: %s", esp_err_to_name(ret));
-        vEventGroupDelete(ctx->wifi_event_group);
-        ctx->wifi_event_group = NULL;
-        return ret;
-    }
-
-    ret = esp_event_handler_instance_register(
-        WIFI_EVENT, ESP_EVENT_ANY_ID, &event_handler, ctx, &ctx->instance_any_id);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "register WIFI_EVENT handler failed: %s", esp_err_to_name(ret));
-        vEventGroupDelete(ctx->wifi_event_group);
-        ctx->wifi_event_group = NULL;
-        return ret;
-    }
-
-    ret = esp_event_handler_instance_register(
-        IP_EVENT, IP_EVENT_STA_GOT_IP, &event_handler, ctx, &ctx->instance_got_ip);
-    if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "register IP_EVENT handler failed: %s", esp_err_to_name(ret));
-        esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, ctx->instance_any_id);
-        ctx->instance_any_id = NULL;
-        vEventGroupDelete(ctx->wifi_event_group);
-        ctx->wifi_event_group = NULL;
-        return ret;
-    }
 
     s_sta_config = (wifi_config_t){
         .sta = {
@@ -316,6 +234,40 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     s_sta_config.sta.threshold.authmode = WIFI_STA_AUTHMODE_THRESHOLD;
 
     load_wifi_credentials(ctx, &s_sta_config);
+
+    if (!ctx->reconnect_timer) {
+        const esp_timer_create_args_t timer_args = {
+            .callback = reconnect_timer_cb,
+            .arg = ctx,
+            .name = "wifi_reconnect",
+        };
+        ESP_RETURN_ON_ERROR(esp_timer_create(&timer_args, &ctx->reconnect_timer), TAG,
+                            "Failed to create Wi-Fi reconnect timer");
+    }
+
+    esp_err_t ret = ESP_OK;
+    ctx->wifi_event_group = xEventGroupCreate();
+    ESP_GOTO_ON_FALSE(ctx->wifi_event_group != NULL, ESP_ERR_NO_MEM, fail, TAG, "Failed to create Wi-Fi event group");
+
+    esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (!sta_netif) {
+        sta_netif = esp_netif_create_default_wifi_sta();
+    }
+    ESP_GOTO_ON_FALSE(sta_netif != NULL, ESP_FAIL, fail, TAG, "Failed to create default Wi-Fi STA netif");
+
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_GOTO_ON_ERROR(esp_wifi_init(&cfg), fail, TAG, "Failed to initialize Wi-Fi");
+    ESP_GOTO_ON_ERROR(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &event_handler, ctx,
+                                                          &ctx->instance_any_id),
+                      fail, TAG, "Failed to register the Wi-Fi event handler");
+    ESP_GOTO_ON_ERROR(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &event_handler, ctx,
+                                                          &ctx->instance_got_ip),
+                      fail, TAG, "Failed to register the IP event handler");
+
+    if (wifi_ap_only(ctx)) {
+        ctx->initial_connect_done = true;
+        return ESP_ERR_INVALID_STATE;
+    }
 
     ESP_GOTO_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), fail, TAG, "Failed to set STA mode");
     ESP_GOTO_ON_ERROR(configure_sta(ctx), fail, TAG, "Failed to set STA config");
@@ -333,8 +285,6 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
 
     if (bits & WIFI_CONNECTED_BIT) {
         ESP_LOGI(TAG, "connected to ap SSID:%s", ctx->active_ssid);
-        esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
-        esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
         ret = ESP_OK;
     } else {
         if ((bits & WIFI_FAIL_BIT) == 0) {
@@ -344,14 +294,14 @@ esp_err_t wifi_sta_connect_and_wait(wifi_runtime_ctx_t *ctx)
     }
 
     /* The handlers and the event group stay alive: they drive reconnects for the lifetime of the app. */
-    if (ret == ESP_OK && !ctx->sta_connected) {
-        /* The link dropped before initial_connect_done was set, so nobody has scheduled a retry yet. */
+    if (!ctx->sta_connected) {
+        /* Attempts that end before initial_connect_done is set do not schedule the next one. */
         schedule_reconnect(ctx);
     }
     return ret;
 
 fail:
-    /* Keep the handlers: once the fallback AP has started the station, they and the reconnect timer keep trying. */
     ctx->initial_connect_done = true;
+    wifi_sta_keep_trying(ctx);
     return ret;
 }

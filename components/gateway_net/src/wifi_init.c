@@ -83,6 +83,16 @@ void wifi_state_store_update(wifi_runtime_ctx_t *ctx)
     }
 }
 
+bool wifi_ap_only(const wifi_runtime_ctx_t *ctx)
+{
+    return ctx->setup_mode || !ctx->has_credentials;
+}
+
+bool wifi_ap_has_clients(const wifi_runtime_ctx_t *ctx)
+{
+    return ctx->ap_client_count > 0;
+}
+
 esp_err_t wifi_init_sta_and_wait(wifi_runtime_ctx_t *ctx)
 {
     if (!ctx) {
@@ -114,7 +124,12 @@ esp_err_t wifi_init_sta_and_wait(wifi_runtime_ctx_t *ctx)
         return ESP_OK;
     }
 
-    ESP_LOGE(TAG, "Failed to connect to SSID:%s", ctx->active_ssid);
+    if (!wifi_ap_only(ctx)) {
+        /* No access point here: Zigbee is about to use the radio, and the two cannot share it. */
+        ESP_LOGW(TAG, "Not connected to SSID:%s, will keep trying", ctx->active_ssid);
+        return ESP_FAIL;
+    }
+
     ret = ESP_FAIL;
 #if CONFIG_GATEWAY_SELF_TEST_APP
     if (ctx->ops.wifi_start_fallback_ap) {

@@ -383,11 +383,11 @@ static void test_e2e_wifi_scan_contract_and_usecase(void)
     wifi_service_register_scan_impl(s_wifi_service, NULL, NULL);
 }
 
-static void test_e2e_wifi_connect_retry_exhausted_switches_to_ap_fallback(void)
+static void start_wifi_without_router(bool has_credentials, bool setup_mode, bool expect_ap)
 {
     reset_api_mocks();
     gateway_state_handle_t gateway_state = NULL;
-    wifi_runtime_ctx_t wifi_runtime = {0};
+    wifi_runtime_ctx_t wifi_runtime = {.has_credentials = has_credentials, .setup_mode = setup_mode};
     TEST_ASSERT_EQUAL(GATEWAY_STATUS_OK, gateway_state_create(&gateway_state));
     TEST_ASSERT_EQUAL(GATEWAY_STATUS_OK, gateway_state_init(gateway_state));
     ensure_platform_services();
@@ -400,19 +400,34 @@ static void test_e2e_wifi_connect_retry_exhausted_switches_to_ap_fallback(void)
     };
     wifi_init_set_ops_for_test(&wifi_runtime, &ops);
 
-    esp_err_t ret = wifi_init_sta_and_wait(&wifi_runtime);
-    TEST_ASSERT_EQUAL(ESP_OK, ret);
+    TEST_ASSERT_EQUAL(expect_ap ? ESP_OK : ESP_FAIL, wifi_init_sta_and_wait(&wifi_runtime));
+    TEST_ASSERT_EQUAL(expect_ap, wifi_ap_only(&wifi_runtime));
     TEST_ASSERT_EQUAL_INT(1, s_mock_wifi_net_platform_init_called);
     TEST_ASSERT_EQUAL_INT(1, s_mock_wifi_sta_connect_called);
-    TEST_ASSERT_EQUAL_INT(1, s_mock_wifi_fallback_called);
+    TEST_ASSERT_EQUAL_INT(expect_ap ? 1 : 0, s_mock_wifi_fallback_called);
 
     gateway_wifi_state_t state = {0};
     TEST_ASSERT_EQUAL(GATEWAY_STATUS_OK, gateway_state_get_wifi(gateway_state, &state));
     TEST_ASSERT_FALSE(state.sta_connected);
-    TEST_ASSERT_TRUE(state.fallback_ap_active);
-    TEST_ASSERT_EQUAL_STRING("ZGW-Fallback", state.active_ssid);
+    TEST_ASSERT_EQUAL(expect_ap, state.fallback_ap_active);
 
     wifi_init_reset_ops_for_test(&wifi_runtime);
+    gateway_state_destroy(gateway_state);
+}
+
+static void test_e2e_wifi_without_router_does_not_open_ap(void)
+{
+    start_wifi_without_router(true, false, false);
+}
+
+static void test_e2e_wifi_opens_ap_without_saved_network(void)
+{
+    start_wifi_without_router(false, false, true);
+}
+
+static void test_e2e_wifi_opens_ap_in_setup_mode(void)
+{
+    start_wifi_without_router(true, true, true);
 }
 
 static esp_err_t wait_job_done(uint32_t job_id, uint32_t timeout_ms, zgw_job_info_t *out_info)
@@ -508,7 +523,9 @@ void zgw_register_e2e_self_tests(void)
     RUN_TEST(test_e2e_endpoint_wifi_settings_invalid_json_rejected);
     RUN_TEST(test_e2e_endpoint_wifi_settings_reboot_failure_propagates);
     RUN_TEST(test_e2e_wifi_scan_contract_and_usecase);
-    RUN_TEST(test_e2e_wifi_connect_retry_exhausted_switches_to_ap_fallback);
+    RUN_TEST(test_e2e_wifi_without_router_does_not_open_ap);
+    RUN_TEST(test_e2e_wifi_opens_ap_without_saved_network);
+    RUN_TEST(test_e2e_wifi_opens_ap_in_setup_mode);
     RUN_TEST(test_e2e_job_queue_reuses_completed_slots_without_saturation_120_cycles);
     RUN_TEST(test_e2e_job_queue_singleflight_reuses_inflight_id);
     RUN_TEST(test_e2e_reboot_singleflight_schedules_once);

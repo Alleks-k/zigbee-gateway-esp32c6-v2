@@ -29,15 +29,16 @@ typedef struct wifi_runtime_ctx {
     bool loaded_from_nvs;
     /* False only while the credentials are still the wifi_credentials.h placeholder. */
     bool has_credentials;
+    /* Set before the start: open the access point even though a network is saved. */
+    bool setup_mode;
     /* Set once the boot-time connection attempt is over; from then on the reconnect timer owns retries. */
     bool initial_connect_done;
     /* False until the driver has accepted the station settings. */
     bool sta_configured;
-    /* Neither the station nor the fallback AP started at boot; the reconnect timer starts the driver. */
+    /* The driver did not start at boot; the reconnect timer starts it. */
     bool driver_start_failed;
     esp_timer_handle_t reconnect_timer;
     uint32_t reconnect_attempt;
-    uint32_t reconnect_skips;
     int ap_client_count;
     gateway_state_handle_t gateway_state;
     struct wifi_service *wifi_service;

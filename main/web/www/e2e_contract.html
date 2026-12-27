@@ -16,6 +16,11 @@
     </style>
 </head>
 <body>
+    <div id="setupNotice" class="setup-notice" role="status" hidden>
+        <strong>Режим налаштування: Zigbee вимкнено</strong>
+        <p>Поки шлюз працює як точка доступу, пристрої не відповідають. Щоб повернутися до звичайної роботи, виберіть свою мережу Wi-Fi і збережіть її.</p>
+        <p id="setupNoticeSaved">Якщо мережу змінювати не потрібно, відключіться від точки доступу. Через 10 хвилин без підключених пристроїв шлюз сам повернеться до збереженої мережі. Найдовше цей режим триває 30 хвилин.</p>
+    </div>
     <h1>Browser E2E Contract Harness</h1>
     <div class="panel">
         <button id="run">Run tests</button>
@@ -31,6 +36,7 @@
     </div>
 
     <div class="panel">
+        <button id="permitJoinBtn"></button>
         <ul id="deviceList"></ul>
         <div id="lqiSource">--</div>
         <div id="lqiUpdated">--</div>

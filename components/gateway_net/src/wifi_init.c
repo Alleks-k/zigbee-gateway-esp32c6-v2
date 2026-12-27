@@ -75,6 +75,7 @@ void wifi_state_store_update(wifi_runtime_ctx_t *ctx)
         .sta_connected = ctx->sta_connected,
         .fallback_ap_active = ctx->fallback_ap_active,
         .loaded_from_nvs = ctx->loaded_from_nvs,
+        .network_saved = ctx->has_credentials,
     };
     strlcpy(state.active_ssid, ctx->active_ssid, sizeof(state.active_ssid));
     esp_err_t ret = gateway_status_to_esp_err(gateway_state_set_wifi(ctx->gateway_state, &state));

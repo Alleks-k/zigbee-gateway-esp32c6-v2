@@ -72,6 +72,7 @@ typedef struct {
     bool wifi_sta_connected;
     bool wifi_fallback_ap_active;
     bool wifi_loaded_from_nvs;
+    bool wifi_network_saved;
     char wifi_active_ssid[33];
 
     bool nvs_ok;

@@ -368,6 +368,8 @@ static void test_health_snapshot_usecase_contract(void)
 static void test_health_json_wifi_active_ssid_is_canonical(void)
 {
     ensure_stateful_handles();
+    gateway_wifi_state_t saved = {.fallback_ap_active = true, .network_saved = true, .active_ssid = "SelfTestNet"};
+    TEST_ASSERT_EQUAL(GATEWAY_STATUS_OK, gateway_state_set_wifi(s_gateway_state, &saved));
     char buf[4096];
     size_t out_len = 0;
     esp_err_t ret = build_health_json_compact(s_api_usecases, buf, sizeof(buf), &out_len);
@@ -379,6 +381,8 @@ static void test_health_json_wifi_active_ssid_is_canonical(void)
     TEST_ASSERT_TRUE(cJSON_IsObject(wifi));
     TEST_ASSERT_TRUE(cJSON_IsString(cJSON_GetObjectItem(wifi, "active_ssid")));
     TEST_ASSERT_NULL(cJSON_GetObjectItem(wifi, "ssid"));
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(wifi, "fallback_ap_active")));
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(wifi, "network_saved")));
     cJSON_Delete(root);
 }
 

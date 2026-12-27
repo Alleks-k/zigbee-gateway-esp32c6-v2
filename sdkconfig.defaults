@@ -42,19 +42,6 @@ CONFIG_ZB_ZCZR=y
 # end of Zboss
 # end of Component config
 
-#
-# ESP Zigbee gateway rcp update
-#
-CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP=n
-#
-# Board Configuration
-#
-CONFIG_PIN_TO_RCP_RESET=7
-CONFIG_PIN_TO_RCP_BOOT=8
-CONFIG_PIN_TO_RCP_TX=17
-CONFIG_PIN_TO_RCP_RX=18
-
-# end of ESP Zigbee gateway rcp update
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # The Wi-Fi reconnect timer may start the fallback access point from the esp_timer task.

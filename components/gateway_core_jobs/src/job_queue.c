@@ -8,7 +8,6 @@ const char *job_queue_type_to_string(zgw_job_type_t type)
     case ZGW_JOB_TYPE_WIFI_SCAN: return "scan";
     case ZGW_JOB_TYPE_FACTORY_RESET: return "factory_reset";
     case ZGW_JOB_TYPE_REBOOT: return "reboot";
-    case ZGW_JOB_TYPE_UPDATE: return "update";
     case ZGW_JOB_TYPE_LQI_REFRESH: return "lqi_refresh";
     default: return "unknown";
     }

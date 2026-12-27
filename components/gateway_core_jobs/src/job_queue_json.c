@@ -1,6 +1,5 @@
 #include "job_queue_json.h"
 
-#include "rcp_tool.h"
 #include "system_service.h"
 #include "wifi_service.h"
 #include "zigbee_service.h"
@@ -115,25 +114,6 @@ esp_err_t job_queue_json_build_reboot_result_with_services(struct system_service
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
-}
-
-esp_err_t job_queue_json_build_update_result(char *out, size_t out_size)
-{
-#if CONFIG_OPENTHREAD_SPINEL_ONLY
-    esp_err_t err = check_ot_rcp_version();
-    if (err != ESP_OK) {
-        return err;
-    }
-    int written = snprintf(out, out_size, "{\"message\":\"Update check completed\"}");
-    if (written < 0 || (size_t)written >= out_size) {
-        return ESP_ERR_NO_MEM;
-    }
-    return ESP_OK;
-#else
-    (void)out;
-    (void)out_size;
-    return ESP_ERR_NOT_SUPPORTED;
-#endif
 }
 
 static const char *lqi_quality_label_from_value(int lqi, int rssi)

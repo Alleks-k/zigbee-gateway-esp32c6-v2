@@ -10,7 +10,6 @@ typedef enum {
     ZGW_JOB_TYPE_WIFI_SCAN = 0,
     ZGW_JOB_TYPE_FACTORY_RESET,
     ZGW_JOB_TYPE_REBOOT,
-    ZGW_JOB_TYPE_UPDATE,
     ZGW_JOB_TYPE_LQI_REFRESH,
 } zgw_job_type_t;
 

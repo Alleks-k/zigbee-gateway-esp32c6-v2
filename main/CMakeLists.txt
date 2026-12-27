@@ -46,15 +46,3 @@ if(CONFIG_GATEWAY_SELF_TEST_APP)
         "LINKER:-u,esp_zb_app_signal_handler"
         "LINKER:-u,send_on_off_command")
 endif()
-
-# Блок оновлення RCP (залишаємо як було у вас)
-if(CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP)
-    idf_build_get_property(python PYTHON)
-    add_custom_target(rcp_image_generation ALL
-    COMMAND ${python} ${CMAKE_CURRENT_SOURCE_DIR}/../create_ota_image.py
-    --rcp-build-dir ${IDF_PATH}/examples/openthread/ot_rcp/build
-    --target-file ${CMAKE_CURRENT_BINARY_DIR}/spiffs_image/ot_rcp_0/rcp_image
-    )
-    spiffs_create_partition_image(rcp_fw ${CMAKE_CURRENT_BINARY_DIR}/spiffs_image FLASH_IN_PROJECT
-                              DEPENDS rcp_image_generation)
-endif()

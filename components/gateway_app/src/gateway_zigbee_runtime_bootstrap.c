@@ -12,12 +12,11 @@
 #include "gateway_events.h"
 #include "gateway_zigbee_runtime.h"
 #include "gateway_zigbee_runtime_internal.h"
-#include "rcp_tool.h"
 #include "zigbee_service.h"
 #include <zcl/esp_zigbee_zcl_core.h>
 
-#if CONFIG_OPENTHREAD_SPINEL_ONLY
-#include "esp_radio_spinel.h"
+#if !CONFIG_ZB_RADIO_NATIVE
+#error "The gateway supports only the built-in 802.15.4 radio (CONFIG_ZB_RADIO_NATIVE=y)"
 #endif
 
 static const char *TAG = "ZIGBEE_RUNTIME";
@@ -53,14 +52,8 @@ static esp_err_t esp_zb_gateway_console_init(void)
 
 static void esp_zb_task(void *pvParameters)
 {
-#if CONFIG_OPENTHREAD_SPINEL_ONLY
-    esp_radio_spinel_register_rcp_failure_handler(rcp_error_handler, ESP_RADIO_SPINEL_ZIGBEE);
-#endif
     esp_zb_cfg_t zb_nwk_cfg = ESP_ZB_ZC_CONFIG();
     esp_zb_init(&zb_nwk_cfg);
-#if CONFIG_OPENTHREAD_SPINEL_ONLY
-    check_ot_rcp_version();
-#endif
     esp_zb_set_primary_network_channel_set(ESP_ZB_PRIMARY_CHANNEL_MASK);
 
     esp_zb_ep_list_t *ep_list = esp_zb_ep_list_create();
@@ -190,10 +183,6 @@ esp_err_t gateway_zigbee_runtime_start(gateway_zigbee_runtime_handle_t handle)
     if (err != ESP_OK) {
         return err;
     }
-
-#if(CONFIG_ZIGBEE_GW_AUTO_UPDATE_RCP)
-    rcp_init_auto_update();
-#endif
 
     BaseType_t task_ok = xTaskCreate(esp_zb_task, "Zigbee_main", 8192, NULL, 5, NULL);
     if (task_ok != pdPASS) {

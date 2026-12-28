@@ -596,6 +596,7 @@ function applyHealthData(data) {
     }
 
     if (data.wifi) {
+        applySetupMode(!!data.wifi.fallback_ap_active, !!data.wifi.network_saved);
         const state = data.wifi.fallback_ap_active
             ? `Fallback AP (${data.wifi.active_ssid || '-'})`
             : (data.wifi.sta_connected ? `STA Connected (${data.wifi.active_ssid || '-'})` : 'STA Disconnected');
@@ -692,6 +693,19 @@ function applyTempAlarmState(tempC) {
     el.classList.add('temp-ok');
 }
 
+/* Одне радіо: поки працює точка доступу, Zigbee вимкнено і пристрої не відповідають. */
+function applySetupMode(active, networkSaved) {
+    setupMode = active;
+    const notice = document.getElementById('setupNotice');
+    if (notice) {
+        notice.hidden = !active;
+        document.getElementById('setupNoticeSaved').hidden = !networkSaved;
+    }
+    document.querySelectorAll('#deviceList .btn-on, #deviceList .btn-off').forEach((btn) => { btn.disabled = active; });
+    const permitBtn = document.getElementById('permitJoinBtn');
+    if (permitBtn) permitBtn.disabled = active || permitJoinActive;
+}
+
 /**
  * Допоміжна функція для безпечного оновлення тексту
  */
@@ -737,8 +751,8 @@ function renderDevices(devices) {
                 <span class="dev-state ${stateClass}">${stateText}</span>
             </div>
             <div class="dev-actions">
-                <button class="btn-on">${ICONS.on} ON</button>
-                <button class="btn-off">${ICONS.off} OFF</button>
+                <button class="btn-on"${setupMode ? ' disabled' : ''}>${ICONS.on} ON</button>
+                <button class="btn-off"${setupMode ? ' disabled' : ''}>${ICONS.off} OFF</button>
                 <button class="btn-edit">${ICONS.edit}</button>
                 <button class="btn-del">${ICONS.delete}</button>
             </div>
@@ -1143,6 +1157,7 @@ function renderLqiTable(rows, meta) {
  * Відправка команди Permit Join (відкриття мережі)
  */
 let permitTimer = null;
+let setupMode = false;
 let permitJoinActive = false;
 let permitJoinStartDeviceCount = 0;
 let lastRenderedDeviceCount = -1;
@@ -1157,7 +1172,7 @@ function resetPermitJoinButton() {
     permitJoinActive = false;
     permitJoinStartDeviceCount = 0;
     btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> Permit Join (60s)';
-    btn.disabled = false;
+    btn.disabled = setupMode;
     btn.classList.remove('active');
 }
 

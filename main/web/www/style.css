@@ -101,6 +101,20 @@ h2 {
     font-weight: 700;
 }
 
+.setup-notice {
+    width: calc(100% - 30px);
+    max-width: 1650px;
+    margin: 15px auto 0;
+    padding: 14px 18px;
+    border-left: 5px solid #e67e22;
+    border-radius: 8px;
+    background: #fff4e5;
+    color: #5a3200;
+    line-height: 1.45;
+}
+.setup-notice[hidden] { display: none; }
+.setup-notice p { margin: 6px 0 0; }
+
 .backend-mode-badge {
     display: inline-block;
     font-size: 12px;
@@ -782,5 +796,5 @@ input[type="text"], input[type="password"] {
 #firmwareProgress { width: 100%; margin-bottom: 12px; }
 #firmwareFile { width: 100%; }
 #firmwareState:empty { display: none; }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled, .btn-on:disabled, .btn-off:disabled, .btn-permit:disabled:not(.active) { opacity: 0.5; cursor: not-allowed; }
 #confirmMessage { overflow-wrap: anywhere; }

@@ -76,7 +76,7 @@
         status: 'ok',
         data: {
             zigbee: { started: true, pan_id: 0x1234, channel: 15, short_addr: 0 },
-            wifi: { sta_connected: true, fallback_ap_active: false, active_ssid: 'TestNet', rssi: -52, link_quality: 'good', ip: '192.168.1.11' },
+            wifi: { sta_connected: true, fallback_ap_active: false, network_saved: true, active_ssid: 'TestNet', rssi: -52, link_quality: 'good', ip: '192.168.1.11' },
             nvs: { schema_version: 1 },
             system: { uptime_ms: 10000, heap_free: 200000, heap_min: 180000, heap_largest_block: 128000, temperature_c: 45.0 },
             errors: [],
@@ -113,6 +113,8 @@
         }
     }
 
+    const originalFetch = window.fetch.bind(window);
+    const freshNotice = document.getElementById('setupNotice').cloneNode(true);
     window.WebSocket = MockWebSocket;
     window.fetch = async (url, options = {}) => {
         const method = (options.method || 'GET').toUpperCase();
@@ -482,6 +484,46 @@
         await waitFor(() => controlBodies.length === 2, 2000, 'control requests');
         window.fetch = beforeControlFetch;
         addResult(controlBodies.join() === '{"addr":4097,"cmd":1},{"addr":4097,"cmd":0}', 'commands leave the endpoint to the gateway');
+
+        const notice = byId('setupNotice');
+        const setupState = () => ({
+            notice: notice.offsetHeight > 0,
+            saved: byId('setupNoticeSaved').offsetHeight > 0,
+            locked: ['#deviceList .btn-on', '#deviceList .btn-off', '#permitJoinBtn'].map((sel) => document.querySelector(sel).disabled).join(),
+        });
+        const showSetup = async (active, saved) => {
+            Object.assign(healthPayload.data.wifi, { fallback_ap_active: active, sta_connected: !active, network_saved: saved });
+            window.fetchHealth();
+            await sleep(50);
+            const shown = JSON.stringify(setupState());
+            window.renderDevices([{ short_addr: 0x1001, name: 'Lamp A' }]); // a list that arrives later
+            return shown === JSON.stringify(setupState()) ? shown : 'a later device list changes the buttons';
+        };
+        addResult(JSON.stringify(setupState()) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'no setup notice in normal mode');
+        addResult(await showSetup(true, true) === '{"notice":true,"saved":true,"locked":"true,true,true"}' &&
+            notice.textContent.includes('Режим налаштування: Zigbee вимкнено'), 'setup mode is explained and device buttons are off');
+        const sentBefore = controlBodies.length;
+        document.querySelector('#deviceList .btn-on').click();
+        addResult(controlBodies.length === sentBefore, 'no command is sent in setup mode');
+        addResult(await showSetup(true, false) === '{"notice":true,"saved":false,"locked":"true,true,true"}',
+            'without a saved network the page does not promise to return by itself');
+        window.resetPermitJoinButton();
+        addResult(byId('permitJoinBtn').disabled, 'the end of joining does not unlock Permit Join in setup mode');
+        addResult(await showSetup(false, true) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'normal mode brings the buttons back');
+
+        const beforePermitFetch = window.fetch;
+        window.fetch = async (url, options = {}) => (/\/permit_join$/.test(String(url))
+            ? new Response('{"status":"ok"}', { status: 200 }) : beforePermitFetch(url, options));
+        window.permitJoin();
+        await waitFor(() => byId('permitJoinBtn').disabled, 1000, 'joining');
+        window.fetch = beforePermitFetch;
+        await showSetup(false, true);
+        addResult(byId('permitJoinBtn').disabled, 'a health update does not unlock Permit Join while joining');
+        window.resetPermitJoinButton();
+        addResult(!byId('permitJoinBtn').disabled, 'Permit Join is available again after joining');
+        const page = await (await originalFetch('index.html')).text();
+        addResult(new DOMParser().parseFromString(page, 'text/html').getElementById('setupNotice').isEqualNode(freshNotice),
+            'this harness has the same setup notice as the page');
 
         const evil = `"><img src=x onerror="window.__xss=1"><b id='xss'>'); window.__xss=1; ('`;
         window.fetch = ((inner) => async (url, options = {}) => {

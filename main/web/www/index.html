@@ -4,9 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Zigbee Gateway</title>
-    <link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
+    <div id="setupNotice" class="setup-notice" role="status" hidden>
+        <strong>Режим налаштування: Zigbee вимкнено</strong>
+        <p>Поки шлюз працює як точка доступу, пристрої не відповідають. Щоб повернутися до звичайної роботи, виберіть свою мережу Wi-Fi і збережіть її.</p>
+        <p id="setupNoticeSaved">Якщо мережу змінювати не потрібно, відключіться від точки доступу. Через 10 хвилин без підключених пристроїв шлюз сам повернеться до збереженої мережі. Найдовше цей режим триває 30 хвилин.</p>
+    </div>
     <div class="container">
         <div class="card card--status">
             <h2>Gateway Status <span id="ws-status" style="float:right; font-size:0.8em; color:red; display:flex; align-items:center; gap:5px;"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15v-2h2v2h-2zm0-10v6h2V7h-2z"/></svg> Offline</span></h2>
@@ -234,6 +239,6 @@
         </div>
     </div>
 
-<script src="script.js?v=4"></script>
+<script src="script.js?v=5"></script>
 </body>
 </html>

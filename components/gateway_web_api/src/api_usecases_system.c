@@ -169,6 +169,7 @@ esp_err_t api_usecase_collect_health_snapshot(api_usecases_handle_t handle, api_
     out->wifi_sta_connected = wifi_state.sta_connected;
     out->wifi_fallback_ap_active = wifi_state.fallback_ap_active;
     out->wifi_loaded_from_nvs = wifi_state.loaded_from_nvs;
+    out->wifi_network_saved = wifi_state.network_saved;
     strlcpy(out->wifi_active_ssid, wifi_state.active_ssid, sizeof(out->wifi_active_ssid));
 
     int32_t schema_version = 0;

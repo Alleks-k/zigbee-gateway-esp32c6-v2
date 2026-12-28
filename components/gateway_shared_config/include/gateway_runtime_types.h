@@ -61,6 +61,8 @@ typedef struct {
     bool sta_connected;
     bool fallback_ap_active;
     bool loaded_from_nvs;
+    /* There is a network to connect to, saved or built in. Without one the access point stays open. */
+    bool network_saved;
     char active_ssid[33];
 } gateway_wifi_state_t;
 

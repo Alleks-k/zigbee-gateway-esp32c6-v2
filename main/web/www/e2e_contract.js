@@ -529,6 +529,25 @@
             byId('setupExitBtn').disabled, 'exit restarts the gateway and tells how to reach it again');
         window.fetch = beforeExitFetch;
 
+        // The gateway restarted, and this tab meets it again only in the next setup mode.
+        auth.authenticated = false;
+        window.fetchStatus();
+        await waitFor(overlayShown, 2000, 'login after exit');
+        submitAuthForm(auth.password);
+        await waitFor(() => !overlayShown(), 2000, 'signed in after exit');
+        await sleep(50);
+        addResult(byId('setupExitBtn').offsetHeight > 0 && !byId('setupExitBtn').disabled && exitText() === '',
+            'the exit button works again in a later setup mode');
+
+        window.fetch = async (url, options = {}) => {
+            if (/\/jobs\/\d+$/.test(String(url))) throw new TypeError('Failed to fetch');
+            return beforeExitFetch(url, options);
+        };
+        byId('setupExitBtn').click();
+        await waitFor(() => exitText() !== '', 2000, 'exit without an answer');
+        addResult(exitText().startsWith('Шлюз перезапускається'), 'a connection lost by the restart is not shown as a failure');
+        window.fetch = beforeExitFetch;
+
         window.resetPermitJoinButton();
         addResult(byId('permitJoinBtn').disabled, 'the end of joining does not unlock Permit Join in setup mode');
         addResult(await showSetup(false, true) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'normal mode brings the buttons back');

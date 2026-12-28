@@ -22,6 +22,13 @@ typedef struct {
     char password[GATEWAY_WIFI_PASSWORD_MAX_LEN + 1];
 } gateway_wifi_credentials_t;
 
+/* Brightness of the status LED. Stored, so the values must not change. */
+typedef enum {
+    GATEWAY_LED_BRIGHTNESS_OFF = 0,
+    GATEWAY_LED_BRIGHTNESS_DIM = 1,
+    GATEWAY_LED_BRIGHTNESS_BRIGHT = 2,
+} gateway_led_brightness_t;
+
 /* Not a unicast address. Marks a saved device whose address another device has taken; it returns with an announce. */
 #define GATEWAY_SHORT_ADDR_NONE 0xFFFF
 

@@ -84,6 +84,7 @@
     };
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
+    const led = { brightness: 'dim', refuse: false };
     const firmware = { version: 'v1 (0abcdef0)', on_trial: false, returned: false, returned_from_version: '' };
     const auth = { configured: false, authenticated: false, password: '', rejectNext: false };
     function authRoute(action, options, jsonResponse) {
@@ -136,6 +137,13 @@
         }
         if (path.endsWith('/api/v1/firmware') && method === 'GET') {
             return jsonResponse({ status: 'ok', data: { ...firmware } });
+        }
+        if (path.endsWith('/api/v1/settings/led')) {
+            if (method === 'POST') {
+                if (led.refuse) return jsonResponse({ status: 'error', error: { code: 'x', message: 'x' } }, 500);
+                led.brightness = JSON.parse(options.body).brightness;
+            }
+            return jsonResponse({ status: 'ok', data: { brightness: led.brightness } });
         }
         if (path.endsWith('/api/v1/settings/ap') && method === 'GET') {
             return jsonResponse({ status: 'ok', data: { password: 'abcd-<b>-6789' } });
@@ -232,6 +240,20 @@
         byId('showApPasswordBtn').click();
         await waitFor(() => byId('apPassword').textContent === 'abcd-<b>-6789', 2000, 'access point password');
         addResult(true, 'access point password is shown on request');
+
+        const ledSelect = byId('ledBrightness');
+        const chooseLed = (value) => {
+            ledSelect.value = value;
+            ledSelect.dispatchEvent(new Event('change'));
+        };
+        addResult(!ledSelect.disabled && ledSelect.value === 'dim', 'saved LED brightness is shown');
+        chooseLed('off');
+        await waitFor(() => !ledSelect.disabled, 2000, 'LED brightness saved');
+        addResult(led.brightness === 'off' && ledSelect.value === 'off', 'LED brightness is sent to the gateway');
+        led.refuse = true;
+        chooseLed('bright');
+        await waitFor(() => !ledSelect.disabled, 2000, 'LED brightness refused');
+        addResult(led.brightness === 'off' && ledSelect.value === 'off', 'a refused LED brightness is not shown as set');
 
         const firmwareState = () => byId('firmwareState').textContent;
         addResult(byId('firmwareVersion').textContent === 'Версія: v1 (0abcdef0)', 'running firmware version is shown');

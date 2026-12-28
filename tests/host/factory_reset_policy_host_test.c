@@ -129,6 +129,19 @@ esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *f
     return ESP_OK;
 }
 
+esp_err_t config_repository_load_led_brightness(uint8_t *out, bool *found)
+{
+    (void)out;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_led_brightness(uint8_t value)
+{
+    (void)value;
+    return ESP_OK;
+}
+
 esp_err_t config_repository_save_ap_password(const char *password)
 {
     (void)password;

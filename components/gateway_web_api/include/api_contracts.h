@@ -29,6 +29,10 @@ typedef struct {
 } api_wifi_save_request_t;
 
 typedef struct {
+    char brightness[8]; /* "off", "dim" or "bright" */
+} api_led_save_request_t;
+
+typedef struct {
     char type[24];
     uint32_t reboot_delay_ms;
 } api_job_submit_request_t;
@@ -37,6 +41,7 @@ esp_err_t api_parse_control_request(httpd_req_t *req, api_control_request_t *out
 esp_err_t api_parse_delete_request(httpd_req_t *req, api_delete_request_t *out);
 esp_err_t api_parse_rename_request(httpd_req_t *req, api_rename_request_t *out);
 esp_err_t api_parse_wifi_save_request(httpd_req_t *req, api_wifi_save_request_t *out);
+esp_err_t api_parse_led_save_request(httpd_req_t *req, api_led_save_request_t *out);
 esp_err_t api_parse_job_submit_request(httpd_req_t *req, api_job_submit_request_t *out);
 
 esp_err_t api_parse_control_json(const char *json, api_control_request_t *out);

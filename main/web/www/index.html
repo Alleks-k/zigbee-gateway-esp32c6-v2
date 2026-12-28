@@ -162,6 +162,17 @@
                 <button id="firmwareBtn" type="button" class="btn btn-primary">Оновити прошивку</button>
             </div>
             <div class="password-form">
+                <h3>Світлодіод на платі</h3>
+                <div class="form-group">
+                    <label for="ledBrightness">Яскравість. Збій, запис прошивки й утримання кнопки BOOT видно завжди.</label>
+                    <select id="ledBrightness" disabled>
+                        <option value="off">Вимкнено</option>
+                        <option value="dim">Слабко</option>
+                        <option value="bright">Яскраво</option>
+                    </select>
+                </div>
+            </div>
+            <div class="password-form">
                 <h3>Точка доступу шлюзу</h3>
                 <p>Якщо шлюз не може підключитися до вашого Wi-Fi, він створює власну мережу ZigbeeGW-XXXX. Запишіть її пароль: без Wi-Fi ця сторінка буде доступна лише через неї.</p>
                 <p id="apPassword" class="ap-password"></p>

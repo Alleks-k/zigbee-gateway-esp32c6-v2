@@ -210,6 +210,7 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *signal_struct)
         join_radio_exchange_ended(params->short_addr);
         if (params->authorization_status == 0) {
             ESP_LOGI(TAG, "Device 0x%04hx authorized", params->short_addr);
+            atomic_fetch_add(&runtime->joined_count, 1);
         } else {
             /* The stack removes such a device from the network. */
             ESP_LOGW(TAG, "Device 0x%04hx not authorized: type %u, status %u", params->short_addr,

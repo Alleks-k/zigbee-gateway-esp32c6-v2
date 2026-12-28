@@ -70,6 +70,7 @@ function startApp() {
         fetchStatus();
         fetchHealth();
         fetchFirmwareInfo();
+        fetchLedBrightness();
         wsRetryAttempt = 0;
         if (!wsConnected && !wsReconnectTimer) initWebSocket();
         return;
@@ -80,6 +81,7 @@ function startApp() {
     fetchStatus();
     fetchHealth();
     fetchFirmwareInfo();
+    fetchLedBrightness();
     
     // Ініціалізуємо WebSocket
     initWebSocket();
@@ -249,6 +251,44 @@ async function showApPassword() {
     }
 }
 
+let ledBrightness = '';
+
+function showLedBrightness(value) {
+    const select = document.getElementById('ledBrightness');
+    if (!select) return;
+    ledBrightness = value;
+    select.value = value;
+    select.disabled = false;
+}
+
+async function fetchLedBrightness() {
+    try {
+        const resp = await requestJson(apiUrl('/settings/led'));
+        showLedBrightness(resp.data.brightness);
+    } catch (err) {
+        console.error('LED brightness error:', err);
+        // Під час запису прошивки чи обриву шлюз не відповідає, а поле має з'явитися без перезавантаження сторінки.
+        if (!signedOut) setTimeout(() => { if (!signedOut) fetchLedBrightness(); }, 5000);
+    }
+}
+
+async function saveLedBrightness() {
+    const select = document.getElementById('ledBrightness');
+    select.disabled = true;
+    try {
+        const resp = await requestJson(apiUrl('/settings/led'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ brightness: select.value })
+        });
+        showLedBrightness(resp.data.brightness);
+    } catch (err) {
+        console.error('LED brightness error:', err);
+        showLedBrightness(ledBrightness);
+        showToast('Не вдалося змінити яскравість світлодіода.');
+    }
+}
+
 async function logout() {
     updateElementText('apPassword', '');
     try {
@@ -273,6 +313,7 @@ function bindAuthForms() {
     bind('logoutBtn', 'click', logout);
     bind('firmwareBtn', 'click', chooseFirmware);
     bind('showApPasswordBtn', 'click', showApPassword);
+    bind('ledBrightness', 'change', saveLedBrightness);
 }
 
 async function requestJson(url, options = {}) {

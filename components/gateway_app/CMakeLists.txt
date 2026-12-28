@@ -2,9 +2,11 @@ idf_component_register(
     SRCS
         "src/gateway_app_bootstrap.c"
         "src/gateway_app_runtime.c"
+        "src/gateway_led_rules.c"
         "src/gateway_recovery_button.c"
         "src/gateway_setup_mode.c"
         "src/gateway_setup_rules.c"
+        "src/gateway_status_led.c"
         "src/gateway_update_check.c"
         "src/gateway_update_rules.c"
         "src/gateway_zigbee_runtime_bootstrap.c"
@@ -38,5 +40,6 @@ idf_component_register(
         vfs
         esp_driver_gpio
         esp_driver_gptimer
+        esp_driver_rmt
         esp_driver_usb_serial_jtag
 )

@@ -1,9 +1,11 @@
 #include "config_service.h"
 #include "gateway_config_types.h"
 #include "gateway_persistence_adapter.h"
+#include <stdatomic.h>
 #include <string.h>
 
 static char s_active_ap_password[64];
+static _Atomic uint8_t s_led_brightness = GATEWAY_LED_BRIGHTNESS_DIM;
 static config_service_factory_reset_report_t s_last_factory_reset_report = {
     .wifi_err = GATEWAY_STATUS_INVALID_STATE,
     .devices_err = GATEWAY_STATUS_INVALID_STATE,
@@ -32,6 +34,35 @@ static gateway_status_t config_schema_migrate_v0_to_v1(void)
 {
     // v0 schema is key-compatible; v1 only introduces explicit schema version key.
     return GATEWAY_STATUS_OK;
+}
+
+/* The LED is no reason to stop the start: without a usable record it stays dim. */
+static void load_led_brightness(void)
+{
+    uint8_t value = 0;
+    bool found = false;
+    if (gateway_persistence_config_load_led_brightness(&value, &found) == GATEWAY_STATUS_OK && found &&
+        value <= GATEWAY_LED_BRIGHTNESS_BRIGHT) {
+        atomic_store(&s_led_brightness, value);
+    }
+}
+
+gateway_led_brightness_t config_service_get_led_brightness(void)
+{
+    return (gateway_led_brightness_t)atomic_load(&s_led_brightness);
+}
+
+gateway_status_t config_service_set_led_brightness(gateway_led_brightness_t brightness)
+{
+    if (brightness != GATEWAY_LED_BRIGHTNESS_OFF && brightness != GATEWAY_LED_BRIGHTNESS_DIM &&
+        brightness != GATEWAY_LED_BRIGHTNESS_BRIGHT) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    gateway_status_t status = gateway_persistence_config_save_led_brightness((uint8_t)brightness);
+    if (status == GATEWAY_STATUS_OK) {
+        atomic_store(&s_led_brightness, (uint8_t)brightness);
+    }
+    return status;
 }
 
 gateway_status_t config_service_init_or_migrate(void)
@@ -74,6 +105,7 @@ gateway_status_t config_service_init_or_migrate(void)
         version = next_version;
     }
 
+    load_led_brightness();
     return GATEWAY_STATUS_OK;
 }
 

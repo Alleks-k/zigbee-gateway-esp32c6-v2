@@ -92,12 +92,13 @@ Self-test build overlay конфігурації: `sdkconfig.selftest`.
 | `POST /api/v1/rename`, `POST /api/v1/delete` | перейменувати або видалити пристрій |
 | `GET /api/v1/wifi/scan`, `POST /api/v1/settings/wifi` | знайти мережі, зберегти мережу |
 | `GET /api/v1/settings/ap` | пароль точки доступу |
+| `GET /api/v1/settings/led`, `POST /api/v1/settings/led` | яскравість світлодіода: `{"brightness": "dim"}`; `off`, `dim` або `bright` |
 | `POST /api/v1/reboot`, `POST /api/v1/factory_reset` | перезапуск, скидання; `details` скидання: `wifi`, `devices`, `zigbee_storage`, `zigbee_fct` |
 | `POST /api/v1/jobs`, `GET /api/v1/jobs/<id>` | довгі операції у фоні |
 | `GET /api/v1/firmware`, `POST /api/v1/firmware` | версія і стан перевірки; нова прошивка як тіло запиту (`application/octet-stream`) |
 | `/api/v1/auth/*` | `status`, `setup`, `login`, `password`, `logout` |
 
-Старі адреси `/api/*` без `v1` залишено для сумісності; для `firmware` і `auth` їх немає.
+Старі адреси `/api/*` без `v1` залишено для сумісності; для `firmware`, `settings/led` і `auth` їх немає.
 
 ## Структура проєкту
 

@@ -10,6 +10,7 @@
 static const char *NVS_NAMESPACE = "storage";
 static const char *KEY_WEB_AUTH = "web_auth";
 static const char *KEY_AP_PASSWORD = "ap_pass";
+static const char *KEY_LED_BRIGHTNESS = "led_level";
 static SemaphoreHandle_t s_config_mutex = NULL;
 
 static esp_err_t config_lock(void)
@@ -205,6 +206,17 @@ esp_err_t config_repository_save_ap_password(const char *password)
         return ESP_ERR_INVALID_ARG;
     }
     return save_blob(KEY_AP_PASSWORD, password, strlen(password) + 1);
+}
+
+esp_err_t config_repository_load_led_brightness(uint8_t *out, bool *found)
+{
+    size_t len = 0;
+    return load_blob(KEY_LED_BRIGHTNESS, out, sizeof(*out), &len, found);
+}
+
+esp_err_t config_repository_save_led_brightness(uint8_t value)
+{
+    return save_blob(KEY_LED_BRIGHTNESS, &value, sizeof(value));
 }
 
 esp_err_t config_repository_clear_web_auth(void)

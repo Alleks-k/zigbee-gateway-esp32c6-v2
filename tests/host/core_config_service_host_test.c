@@ -179,6 +179,28 @@ esp_err_t config_repository_save_ap_password(const char *password)
     return ESP_OK;
 }
 
+static struct {
+    esp_err_t ret;
+    bool found;
+    uint8_t value;
+} g_led = {ESP_OK, false, 0};
+
+esp_err_t config_repository_load_led_brightness(uint8_t *out, bool *found)
+{
+    *found = g_led.found;
+    *out = g_led.value;
+    return g_led.ret;
+}
+
+esp_err_t config_repository_save_led_brightness(uint8_t value)
+{
+    if (g_led.ret == ESP_OK) {
+        g_led.found = true;
+        g_led.value = value;
+    }
+    return g_led.ret;
+}
+
 esp_err_t device_repository_clear(void)
 {
     return g_stub.clear_devices_ret;
@@ -309,6 +331,28 @@ static void test_schema_and_factory_report(void)
     assert(out.zigbee_storage_err == GATEWAY_STATUS_NOT_FOUND);
 }
 
+static void test_led_brightness(void)
+{
+    assert(config_service_get_led_brightness() == GATEWAY_LED_BRIGHTNESS_DIM);
+    assert(config_service_set_led_brightness(GATEWAY_LED_BRIGHTNESS_BRIGHT) == GATEWAY_STATUS_OK);
+    assert(g_led.value == 2 && config_service_get_led_brightness() == GATEWAY_LED_BRIGHTNESS_BRIGHT);
+    assert(config_service_set_led_brightness((gateway_led_brightness_t)3) == GATEWAY_STATUS_INVALID_ARG);
+
+    g_led.ret = ESP_FAIL;
+    assert(config_service_set_led_brightness(GATEWAY_LED_BRIGHTNESS_OFF) != GATEWAY_STATUS_OK);
+    assert(config_service_get_led_brightness() == GATEWAY_LED_BRIGHTNESS_BRIGHT);
+    /* An unreadable or unknown record does not stop the start. */
+    assert(config_service_init_or_migrate() == GATEWAY_STATUS_OK);
+    g_led.ret = ESP_OK;
+    g_led.value = 77;
+    assert(config_service_init_or_migrate() == GATEWAY_STATUS_OK);
+    assert(config_service_get_led_brightness() == GATEWAY_LED_BRIGHTNESS_BRIGHT);
+
+    g_led.value = 0;
+    assert(config_service_init_or_migrate() == GATEWAY_STATUS_OK);
+    assert(config_service_get_led_brightness() == GATEWAY_LED_BRIGHTNESS_OFF);
+}
+
 static void test_active_ap_password(void)
 {
     char out[64];
@@ -322,6 +366,7 @@ static void test_active_ap_password(void)
 int main(void)
 {
     test_active_ap_password();
+    test_led_brightness();
     printf("Running host tests: core_config_service_host_test\n");
     test_validate_wifi_credentials_rules();
     test_wifi_credentials_of_maximum_length();

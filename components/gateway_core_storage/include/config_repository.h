@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 
@@ -19,3 +20,6 @@ esp_err_t config_repository_clear_web_auth(void);
 /* Survives a factory reset. A missing password is success with *found == false. */
 esp_err_t config_repository_load_ap_password(char *out, size_t out_size, bool *found);
 esp_err_t config_repository_save_ap_password(const char *password);
+/* Survives a factory reset. */
+esp_err_t config_repository_load_led_brightness(uint8_t *out, bool *found);
+esp_err_t config_repository_save_led_brightness(uint8_t value);

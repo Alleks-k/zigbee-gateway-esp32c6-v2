@@ -95,6 +95,16 @@ esp_err_t gateway_wifi_system_get_ap_password(char *out, size_t out_size)
     return gateway_status_to_esp_err(config_service_get_active_ap_password(out, out_size));
 }
 
+gateway_led_brightness_t gateway_wifi_system_get_led_brightness(void)
+{
+    return config_service_get_led_brightness();
+}
+
+esp_err_t gateway_wifi_system_set_led_brightness(gateway_led_brightness_t brightness)
+{
+    return gateway_status_to_esp_err(config_service_set_led_brightness(brightness));
+}
+
 esp_err_t gateway_wifi_system_schedule_reboot(gateway_wifi_system_handle_t handle, uint32_t delay_ms)
 {
     esp_err_t ret = require_service_handles(handle);
@@ -146,6 +156,11 @@ gateway_firmware_result_t gateway_wifi_system_firmware_finish_and_reboot(gateway
         system_service_reboot(handle->system_service);
     }
     return result;
+}
+
+bool gateway_wifi_system_firmware_in_progress(gateway_wifi_system_handle_t handle)
+{
+    return handle && firmware_update_in_progress(handle->firmware);
 }
 
 void gateway_wifi_system_firmware_abort(gateway_wifi_system_handle_t handle)

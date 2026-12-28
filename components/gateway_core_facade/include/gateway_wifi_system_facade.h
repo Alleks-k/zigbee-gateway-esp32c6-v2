@@ -54,6 +54,8 @@ void gateway_wifi_system_destroy(gateway_wifi_system_handle_t handle);
 esp_err_t gateway_wifi_system_save_credentials(gateway_wifi_system_handle_t handle, const char *ssid, const char *password);
 /* Password of the gateway's own fallback access point. */
 esp_err_t gateway_wifi_system_get_ap_password(char *out, size_t out_size);
+gateway_led_brightness_t gateway_wifi_system_get_led_brightness(void);
+esp_err_t gateway_wifi_system_set_led_brightness(gateway_led_brightness_t brightness);
 esp_err_t gateway_wifi_system_schedule_reboot(gateway_wifi_system_handle_t handle, uint32_t delay_ms);
 esp_err_t gateway_wifi_system_factory_reset_and_reboot(gateway_wifi_system_handle_t handle, uint32_t reboot_delay_ms);
 
@@ -65,6 +67,8 @@ gateway_firmware_result_t gateway_wifi_system_firmware_write(gateway_wifi_system
 gateway_firmware_result_t gateway_wifi_system_firmware_finish_and_reboot(gateway_wifi_system_handle_t handle,
                                                                          uint32_t reboot_delay_ms);
 void gateway_wifi_system_firmware_abort(gateway_wifi_system_handle_t handle);
+/* From any task. */
+bool gateway_wifi_system_firmware_in_progress(gateway_wifi_system_handle_t handle);
 
 esp_err_t gateway_wifi_system_scan(gateway_wifi_system_handle_t handle, wifi_ap_info_t **out_list, size_t *out_count);
 void gateway_wifi_system_scan_free(gateway_wifi_system_handle_t handle, wifi_ap_info_t *list);

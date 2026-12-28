@@ -26,6 +26,8 @@ gateway_status_t gateway_persistence_config_save_web_auth(const void *record, si
 gateway_status_t gateway_persistence_config_clear_web_auth(void);
 gateway_status_t gateway_persistence_config_load_ap_password(char *out, size_t out_size, bool *found);
 gateway_status_t gateway_persistence_config_save_ap_password(const char *password);
+gateway_status_t gateway_persistence_config_load_led_brightness(uint8_t *out, bool *found);
+gateway_status_t gateway_persistence_config_save_led_brightness(uint8_t value);
 
 gateway_status_t gateway_persistence_devices_load(gateway_device_record_t *devices, size_t max_devices,
                                                   int *device_count, bool *loaded);

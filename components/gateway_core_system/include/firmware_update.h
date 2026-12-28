@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -7,7 +8,7 @@
 
 /*
  * Writes a new firmware into the slot that is not running. The running firmware and the choice of slot stay as they are
- * until firmware_update_finish() succeeds. Not thread-safe: call only from the HTTP server task.
+ * until firmware_update_finish() succeeds. Not thread-safe: call only from the HTTP server task, unless noted.
  */
 typedef struct firmware_update *firmware_update_handle_t;
 
@@ -26,3 +27,5 @@ gateway_firmware_result_t firmware_update_write(firmware_update_handle_t handle,
 /* On success the new firmware runs after the next restart. */
 gateway_firmware_result_t firmware_update_finish(firmware_update_handle_t handle);
 void firmware_update_abort(firmware_update_handle_t handle);
+/* A new firmware is being written, or is ready and waits for the restart. From any task. */
+bool firmware_update_in_progress(firmware_update_handle_t handle);

@@ -34,6 +34,18 @@ bool gateway_zigbee_runtime_network_works(gateway_zigbee_runtime_handle_t handle
     return true;
 }
 
+gateway_zigbee_runtime_view_t gateway_zigbee_runtime_get_view(gateway_zigbee_runtime_handle_t handle)
+{
+    if (!handle) {
+        return (gateway_zigbee_runtime_view_t){0};
+    }
+    return (gateway_zigbee_runtime_view_t){
+        .network_up = atomic_load(&handle->network_up),
+        .network_open = atomic_load(&handle->network_open),
+        .joined_count = atomic_load(&handle->joined_count),
+    };
+}
+
 static esp_err_t zigbee_runtime_send_on_off(uint16_t short_addr, uint8_t endpoint, uint8_t on_off)
 {
     gateway_zigbee_runtime_handle_t runtime = gateway_zigbee_runtime_get_active();

@@ -42,7 +42,8 @@ struct gateway_zigbee_runtime {
     uint32_t on_off_poll_tick;
     int64_t question_until_us[MAX_OPEN_QUESTIONS]; /* the stack may keep the question until then; past: free */
     bool on_off_poll_running;
-    bool network_open; /* new devices may join */
+    atomic_bool network_open; /* new devices may join */
+    _Atomic uint32_t joined_count;
     atomic_bool network_up; /* restored or formed; the stack alone being started is not enough */
 };
 

@@ -28,6 +28,10 @@ gateway_status_t config_service_save_ap_password(const char *password);
 /* The password in use now: the generated one or a local override. Set once at boot, before the web server starts. */
 void config_service_set_active_ap_password(const char *password);
 gateway_status_t config_service_get_active_ap_password(char *out, size_t out_size);
+/* From any task. Dim until something else was saved. */
+gateway_led_brightness_t config_service_get_led_brightness(void);
+/* Applies at once and is saved. After an error the old value stays. */
+gateway_status_t config_service_set_led_brightness(gateway_led_brightness_t brightness);
 /* Clears Wi-Fi, the web password, devices and Zigbee data. A web password error is reported as wifi_err. */
 gateway_status_t config_service_factory_reset(void);
 gateway_status_t config_service_get_last_factory_reset_report(config_service_factory_reset_report_t *out_report);

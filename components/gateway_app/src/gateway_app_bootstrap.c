@@ -21,6 +21,7 @@
 #include "state_store.h"
 #include "gateway_recovery_button.h"
 #include "gateway_setup_mode.h"
+#include "gateway_status_led.h"
 #include "web_server.h"
 #include "wifi_init.h"
 
@@ -131,6 +132,11 @@ void gateway_app_start(void)
     gateway_update_check_set_sources(s_runtime_handles.gateway_state, s_runtime_handles.zigbee_runtime);
     ESP_ERROR_CHECK(gateway_app_attach_device_events(s_runtime_handles.device_service));
 
+    esp_err_t led_ret = gateway_status_led_start(&s_runtime_handles);
+    if (led_ret != ESP_OK) {
+        ESP_LOGW(TAG, "Status LED is unavailable: %s", esp_err_to_name(led_ret));
+    }
+
     s_runtime_handles.wifi_runtime.setup_mode = gateway_setup_mode_take_request();
 
     esp_err_t button_ret = gateway_recovery_button_start(s_runtime_handles.gateway_state,
@@ -155,4 +161,5 @@ void gateway_app_start(void)
     }
 
     ESP_ERROR_CHECK(gateway_zigbee_runtime_start(s_runtime_handles.zigbee_runtime));
+    gateway_status_led_expect_zigbee();
 }

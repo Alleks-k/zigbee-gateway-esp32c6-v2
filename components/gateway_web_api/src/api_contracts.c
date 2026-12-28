@@ -234,6 +234,27 @@ esp_err_t api_parse_wifi_save_request(httpd_req_t *req, api_wifi_save_request_t 
     return err;
 }
 
+esp_err_t api_parse_led_save_request(httpd_req_t *req, api_led_save_request_t *out)
+{
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    char buf[64];
+    cJSON *root = NULL;
+    esp_err_t err = parse_json_body(req, &root, buf, sizeof(buf));
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    const cJSON *item = cJSON_GetObjectItem(root, "brightness");
+    if (!cJSON_IsString(item) || strlcpy(out->brightness, item->valuestring, sizeof(out->brightness)) >= sizeof(out->brightness)) {
+        err = ESP_ERR_INVALID_ARG;
+    }
+    cJSON_Delete(root);
+    return err;
+}
+
 esp_err_t api_parse_job_submit_request(httpd_req_t *req, api_job_submit_request_t *out)
 {
     if (!out) {

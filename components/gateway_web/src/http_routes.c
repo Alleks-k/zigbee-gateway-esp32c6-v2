@@ -15,7 +15,7 @@ typedef struct {
 } guarded_route_t;
 
 /* Must outlive the server, which keeps pointers to these entries. */
-static guarded_route_t s_guarded_routes[32];
+static guarded_route_t s_guarded_routes[36];
 static size_t s_guarded_route_count;
 
 static guarded_route_t *add_guarded_route(web_auth_handle_t auth, esp_err_t (*handler)(httpd_req_t *req), void *user_ctx)
@@ -114,6 +114,9 @@ bool http_routes_register(httpd_handle_t server, ws_manager_handle_t ws_manager,
     /* Newer than the /api aliases, so only under /api/v1. */
     ok &= register_guarded(server, "/api/v1/firmware", HTTP_GET, api_firmware_info_handler, usecases, web_auth);
     ok &= register_guarded(server, "/api/v1/firmware", HTTP_POST, api_firmware_upload_handler, usecases, web_auth);
+
+    ok &= register_guarded(server, "/api/v1/settings/led", HTTP_GET, api_led_settings_handler, usecases, web_auth);
+    ok &= register_guarded(server, "/api/v1/settings/led", HTTP_POST, api_led_save_handler, usecases, web_auth);
 
     /* Open to everyone: these are how a visitor signs in. The last two check the session themselves. */
     const httpd_uri_t auth_routes[] = {

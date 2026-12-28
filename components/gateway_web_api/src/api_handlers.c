@@ -262,3 +262,38 @@ esp_err_t api_ap_settings_handler(httpd_req_t *req)
     cJSON_free(json);
     return err;
 }
+
+static const char *const s_led_brightness_names[] = {
+    [GATEWAY_LED_BRIGHTNESS_OFF] = "off",
+    [GATEWAY_LED_BRIGHTNESS_DIM] = "dim",
+    [GATEWAY_LED_BRIGHTNESS_BRIGHT] = "bright",
+};
+
+static esp_err_t send_led_settings(httpd_req_t *req)
+{
+    char json[32];
+    snprintf(json, sizeof(json), "{\"brightness\":\"%s\"}",
+             s_led_brightness_names[gateway_wifi_system_get_led_brightness()]);
+    return http_success_send_data_json(req, json);
+}
+
+esp_err_t api_led_settings_handler(httpd_req_t *req)
+{
+    return send_led_settings(req);
+}
+
+esp_err_t api_led_save_handler(httpd_req_t *req)
+{
+    api_led_save_request_t in = {0};
+    if (api_parse_led_save_request(req, &in) != ESP_OK) {
+        return http_error_send_esp(req, ESP_ERR_INVALID_ARG, "Invalid JSON");
+    }
+
+    for (size_t i = 0; i < sizeof(s_led_brightness_names) / sizeof(s_led_brightness_names[0]); i++) {
+        if (strcmp(in.brightness, s_led_brightness_names[i]) == 0) {
+            esp_err_t err = gateway_wifi_system_set_led_brightness((gateway_led_brightness_t)i);
+            return err == ESP_OK ? send_led_settings(req) : http_error_send_esp(req, err, "Failed to save brightness");
+        }
+    }
+    return http_error_send_esp(req, ESP_ERR_INVALID_ARG, "Brightness must be off, dim or bright");
+}

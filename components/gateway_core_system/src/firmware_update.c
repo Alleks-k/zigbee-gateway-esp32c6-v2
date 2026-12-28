@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,9 +19,9 @@ _Static_assert(APP_DESC_OFFSET + sizeof(esp_app_desc_t) == FIRMWARE_UPDATE_HEAD_
 struct firmware_update {
     const esp_partition_t *slot;
     esp_ota_handle_t ota;
-    size_t expected; /* 0: no upload */
+    atomic_size_t expected; /* 0: no upload */
     size_t received;
-    bool installed;
+    atomic_bool installed;
     bool returned;
     char returned_from_version[GATEWAY_FIRMWARE_VERSION_LEN];
 };
@@ -143,14 +144,8 @@ gateway_firmware_result_t firmware_update_write(firmware_update_handle_t handle,
     return GATEWAY_FIRMWARE_OK;
 }
 
-gateway_firmware_result_t firmware_update_finish(firmware_update_handle_t handle)
+static gateway_firmware_result_t install(firmware_update_handle_t handle)
 {
-    if (handle->expected == 0 || handle->received != handle->expected) {
-        firmware_update_abort(handle);
-        return GATEWAY_FIRMWARE_DAMAGED;
-    }
-    handle->expected = 0;
-    handle->received = 0;
     /* Checks the SHA-256 that the build stores in the file, and frees the OTA handle either way. */
     esp_err_t err = esp_ota_end(handle->ota);
     if (err != ESP_OK) {
@@ -165,6 +160,24 @@ gateway_firmware_result_t firmware_update_finish(firmware_update_handle_t handle
     handle->installed = true;
     ESP_LOGI(TAG, "New firmware is ready in %s", handle->slot->label);
     return GATEWAY_FIRMWARE_OK;
+}
+
+gateway_firmware_result_t firmware_update_finish(firmware_update_handle_t handle)
+{
+    if (handle->expected == 0 || handle->received != handle->expected) {
+        firmware_update_abort(handle);
+        return GATEWAY_FIRMWARE_DAMAGED;
+    }
+    gateway_firmware_result_t result = install(handle);
+    handle->received = 0;
+    /* Last, so that the update stays in progress until it is over. */
+    handle->expected = 0;
+    return result;
+}
+
+bool firmware_update_in_progress(firmware_update_handle_t handle)
+{
+    return handle->expected != 0 || handle->installed;
 }
 
 void firmware_update_abort(firmware_update_handle_t handle)

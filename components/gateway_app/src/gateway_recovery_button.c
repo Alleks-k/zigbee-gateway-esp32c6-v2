@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "gateway_setup_mode.h"
 #include "gateway_setup_rules.h"
+#include "gateway_status_led.h"
 #include "gateway_update_check.h"
 
 #include <stdbool.h>
@@ -47,7 +48,9 @@ static void recovery_button_task(void *arg)
     uint32_t held_ms = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
-        switch (gateway_button_step(&held_ms, button_pressed(), POLL_MS)) {
+        gateway_button_action_t action = gateway_button_step(&held_ms, button_pressed(), POLL_MS);
+        gateway_status_led_set_button(held_ms);
+        switch (action) {
         case GATEWAY_BUTTON_SETUP:
             /* A restart would discard a new firmware that is still being checked. */
             if (gateway_update_check_on_trial()) {

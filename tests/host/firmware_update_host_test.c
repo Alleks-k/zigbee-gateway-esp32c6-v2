@@ -126,10 +126,13 @@ static gateway_firmware_result_t send(firmware_update_handle_t update, size_t si
 static void test_good_image_is_installed_once(void)
 {
     firmware_update_handle_t update = reset();
+    assert(!firmware_update_in_progress(update));
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
-    assert(s_boot_changes == 0);
+    assert(s_boot_changes == 0 && firmware_update_in_progress(update));
     assert(firmware_update_finish(update) == GATEWAY_FIRMWARE_OK);
+    /* Until the restart. */
+    assert(firmware_update_in_progress(update));
     assert(s_boot_changes == 1 && s_open == 0);
     assert(s_written == SLOT_SIZE && memcmp(s_flash, s_file, SLOT_SIZE) == 0);
     /* Another upload before the restart would overwrite the firmware that is about to start. */
@@ -161,7 +164,7 @@ static void check_foreign(size_t offset)
     s_file[offset] ^= 1;
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_WRONG_IMAGE);
-    assert(s_begins == 0);
+    assert(s_begins == 0 && !firmware_update_in_progress(update));
     assert(firmware_update_finish(update) == GATEWAY_FIRMWARE_DAMAGED && s_boot_changes == 0);
     firmware_update_destroy(update);
 }
@@ -185,7 +188,7 @@ static void test_interrupted_upload_can_be_repeated(void)
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(send(update, PART) == GATEWAY_FIRMWARE_OK);
     firmware_update_abort(update);
-    assert(s_open == 0);
+    assert(s_open == 0 && !firmware_update_in_progress(update));
 
     /* Begin drops an upload that nobody finished. */
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
@@ -210,6 +213,7 @@ static void test_flash_errors_and_damage_keep_the_running_firmware(void)
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(send(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);
     assert(firmware_update_finish(update) == GATEWAY_FIRMWARE_DAMAGED);
+    assert(!firmware_update_in_progress(update));
 
     s_end_result = ESP_FAIL;
     assert(firmware_update_begin(update, SLOT_SIZE) == GATEWAY_FIRMWARE_OK);

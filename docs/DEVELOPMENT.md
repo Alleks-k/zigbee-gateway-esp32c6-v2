@@ -26,13 +26,15 @@ export IDF_PATH=/шлях/до/esp-idf
   cp components/gateway_net/include/wifi_credentials.h.example components/gateway_net/include/wifi_credentials_local.h
   ```
 
+  Впишіть у новий файл назву мережі й пароль.
+
 - Параметри Wi-Fi і власний пароль точки доступу (`WIFI_AP_FALLBACK_PASSWORD`):
 
   ```bash
   cp components/gateway_net/include/wifi_settings.h.example components/gateway_net/include/wifi_settings_local.h
   ```
 
-  Якщо цей файл скопійовано зі старішого прикладу, приберіть із нього `your-strong-pass`: цей пароль загальновідомий.
+  Щоб задати власний пароль, розкоментуйте рядок із `WIFI_AP_FALLBACK_PASSWORD` і впишіть у нього свій пароль. Якщо цей файл скопійовано зі старішого прикладу, приберіть із нього `your-strong-pass`: цей пароль загальновідомий.
 - Адреса `zigbee-gw2.local`: `components/gateway_shared_config/include/gateway_hostname_settings.h`.
 - Кількість пристроїв: `GATEWAY_MAX_DEVICES` у `./idfw menuconfig` (типово 10).
 
@@ -42,7 +44,7 @@ export IDF_PATH=/шлях/до/esp-idf
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cppcheck
+sudo apt-get install -y build-essential cppcheck ripgrep
 ```
 
 Далі запустіть:

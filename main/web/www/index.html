@@ -4,13 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Zigbee Gateway</title>
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <div id="setupNotice" class="setup-notice" role="status" hidden>
         <strong>Режим налаштування: Zigbee вимкнено</strong>
         <p>Поки шлюз працює як точка доступу, пристрої не відповідають. Щоб повернутися до звичайної роботи, виберіть свою мережу Wi-Fi і збережіть її.</p>
-        <p id="setupNoticeSaved">Якщо мережу змінювати не потрібно, відключіться від точки доступу. Через 10 хвилин без підключених пристроїв шлюз сам повернеться до збереженої мережі. Найдовше цей режим триває 30 хвилин.</p>
+        <p id="setupNoticeSaved">Якщо мережу змінювати не потрібно, натисніть «Вийти без змін»: шлюз перезапуститься і повернеться до збереженої мережі. Без цього він повернеться сам через 10 хвилин без підключених пристроїв, найдовше через 30 хвилин.
+            <button id="setupExitBtn" type="button" class="btn btn-primary" onclick="exitSetupMode()">Вийти без змін</button></p>
+        <p id="setupExitState"></p>
     </div>
     <div class="container">
         <div class="card card--status">
@@ -239,6 +241,6 @@
         </div>
     </div>
 
-<script src="script.js?v=5"></script>
+<script src="script.js?v=6"></script>
 </body>
 </html>

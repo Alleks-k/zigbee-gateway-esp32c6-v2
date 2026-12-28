@@ -507,9 +507,32 @@
         addResult(controlBodies.length === sentBefore, 'no command is sent in setup mode');
         addResult(await showSetup(true, false) === '{"notice":true,"saved":false,"locked":"true,true,true"}',
             'without a saved network the page does not promise to return by itself');
+        addResult(byId('setupExitBtn').offsetHeight === 0, 'without a saved network there is no exit button');
+
+        await showSetup(true, true);
+        const beforeExitFetch = window.fetch;
+        const exitJobs = [];
+        let exitFails = true;
+        window.fetch = async (url, options = {}) => {
+            if (!/\/jobs$/.test(String(url))) return beforeExitFetch(url, options);
+            exitJobs.push(options.body);
+            return exitFails ? new Response('{}', { status: 503 }) : beforeExitFetch(url, options);
+        };
+        const exitText = () => byId('setupExitState').textContent;
+        byId('setupExitBtn').click();
+        await waitFor(() => exitText() !== '', 2000, 'refused exit');
+        addResult(exitText().startsWith('Не вдалося') && !byId('setupExitBtn').disabled, 'a failed exit is reported and can be repeated');
+        exitFails = false;
+        byId('setupExitBtn').click();
+        await waitFor(() => exitText() !== '', 3000, 'exit');
+        addResult(exitJobs.join() === '{"type":"reboot"},{"type":"reboot"}' && exitText().startsWith('Шлюз перезапускається') &&
+            byId('setupExitBtn').disabled, 'exit restarts the gateway and tells how to reach it again');
+        window.fetch = beforeExitFetch;
+
         window.resetPermitJoinButton();
         addResult(byId('permitJoinBtn').disabled, 'the end of joining does not unlock Permit Join in setup mode');
         addResult(await showSetup(false, true) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'normal mode brings the buttons back');
+        addResult(exitText() === '' && !byId('setupExitBtn').disabled, 'the exit button is ready for the next setup mode');
 
         const beforePermitFetch = window.fetch;
         window.fetch = async (url, options = {}) => (/\/permit_join$/.test(String(url))

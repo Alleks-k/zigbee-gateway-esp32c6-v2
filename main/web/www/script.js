@@ -700,6 +700,10 @@ function applySetupMode(active, networkSaved) {
     if (notice) {
         notice.hidden = !active;
         document.getElementById('setupNoticeSaved').hidden = !networkSaved;
+        if (!active) {
+            updateElementText('setupExitState', '');
+            setButtonBusy('setupExitBtn', false);
+        }
     }
     document.querySelectorAll('#deviceList .btn-on, #deviceList .btn-off').forEach((btn) => { btn.disabled = active; });
     const permitBtn = document.getElementById('permitJoinBtn');
@@ -1545,6 +1549,19 @@ function rebootGateway() {
             .catch(err => showToast(err.message || "Помилка запиту"))
             .finally(() => setButtonBusy('rebootBtn', false));
     });
+}
+
+/* Режим налаштування діє до перезапуску, далі шлюз підключається до збереженої мережі. */
+function exitSetupMode() {
+    setButtonBusy('setupExitBtn', true);
+    updateElementText('setupExitState', '');
+    return submitJob('reboot', {}, { label: 'Gateway reboot' })
+        .then(() => updateElementText('setupExitState',
+            'Шлюз перезапускається, його точка доступу зникне. Підключіться до своєї мережі Wi-Fi і відкрийте сторінку за звичайною адресою.'))
+        .catch(err => {
+            updateElementText('setupExitState', `Не вдалося перезапустити шлюз: ${err.message || 'помилка запиту'}`);
+            setButtonBusy('setupExitBtn', false);
+        });
 }
 
 function factoryResetGateway() {

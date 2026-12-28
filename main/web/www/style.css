@@ -114,6 +114,7 @@ h2 {
 }
 .setup-notice[hidden] { display: none; }
 .setup-notice p { margin: 6px 0 0; }
+.setup-notice .btn { display: block; margin-top: 10px; }
 
 .backend-mode-badge {
     display: inline-block;

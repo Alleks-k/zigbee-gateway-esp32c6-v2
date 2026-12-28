@@ -65,6 +65,8 @@ document.addEventListener('DOMContentLoaded', () => {
 function startApp() {
     signedOut = false;
     if (appStarted) {
+        // Після перезапуску шлюзу сесії немає: повторний вхід може бути вже в наступному режимі налаштування.
+        resetSetupExit();
         fetchStatus();
         fetchHealth();
         fetchFirmwareInfo();
@@ -373,6 +375,7 @@ async function submitJob(jobType, extraPayload = {}, options = {}) {
             pollResp = await requestJson(apiUrl(`/jobs/${jobId}`));
         } catch (err) {
             // fetch() reports a lost connection as TypeError; the gateway may be away for a moment while it scans.
+            if (options.lostMeansDone && err instanceof TypeError) return {};
             if (!options.retryOffline || !(err instanceof TypeError)) throw err;
             await sleep(JOB_POLL_INTERVAL_MS);
             continue;
@@ -700,6 +703,7 @@ function applySetupMode(active, networkSaved) {
     if (notice) {
         notice.hidden = !active;
         document.getElementById('setupNoticeSaved').hidden = !networkSaved;
+        if (!active) resetSetupExit();
     }
     document.querySelectorAll('#deviceList .btn-on, #deviceList .btn-off').forEach((btn) => { btn.disabled = active; });
     const permitBtn = document.getElementById('permitJoinBtn');
@@ -1545,6 +1549,24 @@ function rebootGateway() {
             .catch(err => showToast(err.message || "Помилка запиту"))
             .finally(() => setButtonBusy('rebootBtn', false));
     });
+}
+
+function resetSetupExit() {
+    updateElementText('setupExitState', '');
+    setButtonBusy('setupExitBtn', false);
+}
+
+/* Режим налаштування діє до перезапуску, далі шлюз підключається до збереженої мережі. */
+function exitSetupMode() {
+    setButtonBusy('setupExitBtn', true);
+    updateElementText('setupExitState', '');
+    return submitJob('reboot', {}, { label: 'Gateway reboot', lostMeansDone: true })
+        .then(() => updateElementText('setupExitState',
+            'Шлюз перезапускається, його точка доступу зникне. Підключіться до своєї мережі Wi-Fi і відкрийте сторінку за звичайною адресою.'))
+        .catch(err => {
+            updateElementText('setupExitState', `Не вдалося перезапустити шлюз: ${err.message || 'помилка запиту'}`);
+            setButtonBusy('setupExitBtn', false);
+        });
 }
 
 function factoryResetGateway() {

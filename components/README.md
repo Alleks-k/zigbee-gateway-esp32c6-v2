@@ -13,6 +13,7 @@ This folder contains local IDF components split from `main/`:
 - `gateway_core_system`
 - `gateway_core_jobs`
 - `gateway_shared_config`
+- `gateway_mqtt`
 - `gateway_net`
 - `gateway_web` (facade/glue)
 - `gateway_web_api`

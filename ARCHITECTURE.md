@@ -17,6 +17,7 @@
   - `gateway_device_zigbee_*`
   - `gateway_wifi_system_*`
   - `gateway_jobs_*`
+  - `gateway_mqtt_facade_*`
 - Keeps transport-facing callers away from direct core subcomponent coupling.
 
 ### Core Domain + State + Persistence
@@ -54,6 +55,11 @@
   - Wi-Fi station with background reconnects, access point for setup,
   - hostname/mDNS-related runtime support,
   - Wi-Fi scan/runtime telemetry adapter pieces.
+
+### MQTT Adapter
+- `components/gateway_mqtt`
+- Owns the ESP-MQTT client: connects with the saved settings, reconnects, publishes `zigbee_gateway/<id>/status`
+  (`online`, or `offline` as the last will). Settings are applied in its own task, because stopping a client can block.
 
 ### Web Facade
 - `components/gateway_web`

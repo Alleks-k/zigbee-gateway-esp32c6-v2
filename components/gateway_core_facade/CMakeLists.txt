@@ -3,6 +3,7 @@ idf_component_register(
         "src/gateway_device_zigbee_facade.c"
         "src/gateway_wifi_system_facade.c"
         "src/gateway_jobs_facade.c"
+        "src/gateway_mqtt_facade.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -13,4 +14,5 @@ idf_component_register(
         gateway_core_system
         gateway_core_wifi
         gateway_core_zigbee
+        gateway_mqtt
 )

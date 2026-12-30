@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "gateway_status.h"
 
@@ -28,6 +29,29 @@ typedef enum {
     GATEWAY_LED_BRIGHTNESS_DIM = 1,
     GATEWAY_LED_BRIGHTNESS_BRIGHT = 2,
 } gateway_led_brightness_t;
+
+#define GATEWAY_MQTT_HOST_MAX_LEN 63
+#define GATEWAY_MQTT_USERNAME_MAX_LEN 64
+#define GATEWAY_MQTT_PASSWORD_MAX_LEN 128
+#define GATEWAY_MQTT_DEFAULT_PORT 1883
+
+/* Stored as it is, so a change of the layout needs a new storage key. */
+typedef struct {
+    bool enabled;
+    uint16_t port;
+    char host[GATEWAY_MQTT_HOST_MAX_LEN + 1];
+    char username[GATEWAY_MQTT_USERNAME_MAX_LEN + 1]; /* empty: sign in without a name and password */
+    char password[GATEWAY_MQTT_PASSWORD_MAX_LEN + 1];
+} gateway_mqtt_settings_t;
+
+typedef enum {
+    GATEWAY_MQTT_OFF = 0,
+    GATEWAY_MQTT_CONNECTING, /* the first attempt with these settings */
+    GATEWAY_MQTT_CONNECTED,
+    GATEWAY_MQTT_UNREACHABLE,
+    GATEWAY_MQTT_BAD_LOGIN,
+    GATEWAY_MQTT_REFUSED,
+} gateway_mqtt_state_t;
 
 /* Not a unicast address. Marks a saved device whose address another device has taken; it returns with an announce. */
 #define GATEWAY_SHORT_ADDR_NONE 0xFFFF

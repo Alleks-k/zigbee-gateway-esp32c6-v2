@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "gateway_config_types.h"
 
 esp_err_t config_repository_load_wifi_credentials(char *ssid, size_t ssid_size,
                                                   char *password, size_t password_size,
@@ -23,3 +24,7 @@ esp_err_t config_repository_save_ap_password(const char *password);
 /* Survives a factory reset. */
 esp_err_t config_repository_load_led_brightness(uint8_t *out, bool *found);
 esp_err_t config_repository_save_led_brightness(uint8_t value);
+/* A record that is too short is success with *found == false; one that is too long is an error. */
+esp_err_t config_repository_load_mqtt_settings(gateway_mqtt_settings_t *out, bool *found);
+esp_err_t config_repository_save_mqtt_settings(const gateway_mqtt_settings_t *settings);
+esp_err_t config_repository_clear_mqtt_settings(void);

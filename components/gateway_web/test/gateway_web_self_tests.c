@@ -415,6 +415,24 @@ static void test_contract_boundaries_wifi_settings(void)
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_wifi_save_json("{\"ssid\":\"S\",\"password\":\"12345678901234567890123456789012345678901234567890123456789012345\"}", &req));
 }
 
+static void test_contract_boundaries_mqtt_settings(void)
+{
+    static api_mqtt_save_request_t req;
+
+    TEST_ASSERT_EQUAL(ESP_OK, api_parse_mqtt_save_json("{\"enabled\":true,\"host\":\"10.0.0.2\",\"port\":65535,\"username\":\"u\",\"password\":\"a\\\"b\"}", &req));
+    TEST_ASSERT_TRUE(req.settings.enabled && !req.keep_password && req.settings.port == 65535);
+    TEST_ASSERT_EQUAL_STRING("a\"b", req.settings.password);
+    TEST_ASSERT_EQUAL(ESP_OK, api_parse_mqtt_save_json("{\"enabled\":false,\"host\":\"\",\"port\":1,\"username\":\"\"}", &req));
+    TEST_ASSERT_TRUE(!req.settings.enabled && req.keep_password && req.settings.password[0] == '\0');
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_mqtt_save_json("{\"enabled\":1,\"host\":\"h\",\"port\":1883,\"username\":\"\"}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_mqtt_save_json("{\"enabled\":true,\"host\":\"h\",\"port\":0,\"username\":\"\"}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_mqtt_save_json("{\"enabled\":true,\"host\":\"h\",\"port\":65536,\"username\":\"\"}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_mqtt_save_json("{\"enabled\":true,\"host\":\"h\",\"port\":1883}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_mqtt_save_json("{\"enabled\":true,\"host\":\"h\",\"port\":1883,\"username\":\"\",\"password\":null}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_mqtt_save_json("{\"enabled\":true,\"host\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"port\":1883,\"username\":\"\"}", &req));
+}
+
 static void test_contract_boundaries_rename(void)
 {
     api_rename_request_t req = {0};
@@ -838,6 +856,7 @@ void gateway_web_register_self_tests(void)
     RUN_TEST(test_health_json_wifi_active_ssid_is_canonical);
     RUN_TEST(test_contract_boundaries_control);
     RUN_TEST(test_contract_boundaries_wifi_settings);
+    RUN_TEST(test_contract_boundaries_mqtt_settings);
     RUN_TEST(test_contract_boundaries_rename);
     RUN_TEST(test_factory_reset_report_smoke);
     RUN_TEST(test_frontend_contract_status_envelope_smoke);

@@ -259,6 +259,15 @@ static void test_e2e_endpoint_control_invalid_json_rejected(void)
 
     parse_ret = api_parse_control_json("{\"addr\":18842,\"ep\":1,\"cmd\":3}", &req);
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, parse_ret);
+
+    TEST_ASSERT_EQUAL(ESP_OK, api_parse_control_json("{\"addr\":18842,\"level\":254}", &req));
+    TEST_ASSERT_EQUAL_UINT8(254, req.level);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":18842,\"level\":0}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":18842,\"level\":255}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":18842,\"level\":\"9\"}", &req));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, api_parse_control_json("{\"addr\":18842,\"cmd\":1,\"level\":9}", &req));
+    TEST_ASSERT_EQUAL(ESP_OK, api_parse_control_json("{\"addr\":18842,\"cmd\":1}", &req));
+    TEST_ASSERT_EQUAL_UINT8(0, req.level);
 }
 
 static void test_e2e_endpoint_control_service_error_propagates(void)

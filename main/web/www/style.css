@@ -799,6 +799,19 @@ input[type="text"], input[type="password"], input[type="number"], select {
     font-style: italic;
 }
 
+/* Під назвою й кнопками, на всю ширину */
+.dev-level {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-basis: 100%;
+    align-self: stretch;
+}
+
+.dev-level input { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: #28a745; cursor: pointer; }
+.dev-level input:disabled { opacity: 0.5; cursor: not-allowed; }
+.dev-level span { min-width: 3.2em; text-align: right; }
+
 /* Оновлення прошивки */
 #firmwareProgress { width: 100%; margin-bottom: 12px; }
 #firmwareFile { width: 100%; }

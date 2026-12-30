@@ -321,6 +321,31 @@ static void test_on_off_state_follows_the_device(void)
     device_service_destroy(handle);
 }
 
+static void test_level_stays_without_a_state(void)
+{
+    reset_stubs();
+    device_service_handle_t handle = make_service();
+    assert(device_service_init(handle) == GATEWAY_STATUS_OK);
+    gateway_ieee_addr_t ieee = {0};
+    set_ieee(ieee, 0x40);
+    assert(device_service_set_level(handle, 0x5555, 100) == GATEWAY_STATUS_NOT_FOUND);
+    assert(device_service_add_with_ieee(handle, 0x5555, ieee) == GATEWAY_STATUS_OK);
+    assert(device_service_get_level(handle, 0x5555) == GATEWAY_LEVEL_NONE);
+
+    /* The brightness may be known first, and it does not change the state. */
+    assert(device_service_set_level(handle, 0x5555, 100) == GATEWAY_STATUS_OK);
+    assert(device_service_get_on_off(handle, 0x5555) == GATEWAY_ON_OFF_UNKNOWN);
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
+    assert(device_service_get_level(handle, 0x5555) == 100);
+    assert(device_service_set_on_off(handle, 0x5555, GATEWAY_ON_OFF_UNKNOWN) == GATEWAY_STATUS_OK);
+    assert(device_service_get_level(handle, 0x5555) == 100);
+
+    assert(device_service_delete(handle, 0x5555) == GATEWAY_STATUS_OK);
+    assert(device_service_add_with_ieee(handle, 0x5555, ieee) == GATEWAY_STATUS_OK);
+    assert(device_service_get_level(handle, 0x5555) == GATEWAY_LEVEL_NONE);
+    device_service_destroy(handle);
+}
+
 static void test_on_off_state_for_a_full_list_and_replaced_devices(void)
 {
     reset_stubs();
@@ -370,11 +395,18 @@ static void test_device_without_an_address_is_hidden_until_it_returns(void)
 
     /* It is still saved, but its last state is not current any more. */
     gateway_on_off_state_t states[MAX_DEVICES] = {0};
+    uint8_t levels[MAX_DEVICES] = {0};
+    assert(device_service_set_level(handle, 0x0001, 80) == GATEWAY_STATUS_OK);
+    assert(device_service_add_with_ieee(handle, 0x0001, ieee_a) == GATEWAY_STATUS_OK);
+    assert(device_service_set_level(handle, 0x0001, 90) == GATEWAY_STATUS_OK);
+    assert(device_service_add_with_ieee(handle, 0x0001, ieee_b) == GATEWAY_STATUS_OK);
     assert(device_service_set_on_off(handle, 0x0001, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
-    assert(device_service_get_saved(handle, snapshot, states, MAX_DEVICES) == 2);
+    assert(device_service_get_saved(handle, snapshot, states, levels, MAX_DEVICES) == 2);
     assert(snapshot[0].short_addr == GATEWAY_SHORT_ADDR_NONE && states[0] == GATEWAY_ON_OFF_UNKNOWN);
     assert(snapshot[1].short_addr == 0x0001 && states[1] == GATEWAY_ON_OFF_ON);
-    assert(device_service_get_saved(handle, snapshot, states, 1) == 1);
+    /* The brightness stays: it says what kind of lamp this is. */
+    assert(levels[0] == 90 && levels[1] == 80);
+    assert(device_service_get_saved(handle, snapshot, states, levels, 1) == 1);
 
     assert(device_service_add_with_ieee(handle, 0x0002, ieee_a) == GATEWAY_STATUS_OK);
     assert(device_service_get_snapshot(handle, snapshot, MAX_DEVICES) == 2);
@@ -425,6 +457,7 @@ int main(void)
     test_update_rolls_back_on_save_failure();
     test_delete_rolls_back_on_save_failure();
     test_on_off_state_follows_the_device();
+    test_level_stays_without_a_state();
     test_on_off_state_for_a_full_list_and_replaced_devices();
     test_device_without_an_address_is_hidden_until_it_returns();
     test_saved_duplicates_are_merged_on_load();

@@ -7,7 +7,12 @@ esp_err_t api_usecase_control(api_usecases_handle_t handle, const api_control_re
         return ESP_ERR_INVALID_ARG;
     }
 
+    bool set_level = in->level != GATEWAY_LEVEL_NONE;
     if (handle->service_ops) {
+        if (set_level) {
+            return handle->service_ops->send_level ? handle->service_ops->send_level(in->addr, in->level)
+                                                   : ESP_ERR_INVALID_ARG;
+        }
         if (!handle->service_ops->send_on_off) {
             return ESP_ERR_INVALID_ARG;
         }
@@ -19,6 +24,9 @@ esp_err_t api_usecase_control(api_usecases_handle_t handle, const api_control_re
         return ret;
     }
 
+    if (set_level) {
+        return gateway_device_zigbee_send_level(handle->zigbee_service, in->addr, in->level);
+    }
     return gateway_device_zigbee_send_on_off(handle->zigbee_service, in->addr, in->ep, in->cmd);
 }
 
@@ -42,6 +50,14 @@ gateway_on_off_state_t api_usecase_get_on_off(api_usecases_handle_t handle, uint
         return GATEWAY_ON_OFF_UNKNOWN;
     }
     return gateway_device_zigbee_get_on_off(handle->zigbee_service, short_addr);
+}
+
+uint8_t api_usecase_get_level(api_usecases_handle_t handle, uint16_t short_addr)
+{
+    if (!handle || api_usecases_require_zigbee(handle) != ESP_OK) {
+        return GATEWAY_LEVEL_NONE;
+    }
+    return gateway_device_zigbee_get_level(handle->zigbee_service, short_addr);
 }
 
 int api_usecase_get_devices_snapshot(api_usecases_handle_t handle, zb_device_t *out_devices, int max_devices)

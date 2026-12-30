@@ -11,6 +11,7 @@ typedef struct {
     uint16_t inj_send_short_addr;
     uint8_t inj_send_endpoint;
     uint8_t inj_send_on_off;
+    uint8_t inj_send_level;
     esp_err_t inj_send_ret;
 
     int inj_wifi_save_calls;
@@ -30,6 +31,7 @@ typedef struct {
     uint16_t facade_send_short_addr;
     uint8_t facade_send_endpoint;
     uint8_t facade_send_on_off;
+    uint8_t facade_send_level;
     esp_err_t facade_send_ret;
 
     gateway_core_factory_reset_report_t facade_factory_reset_report;
@@ -94,6 +96,13 @@ static esp_err_t injected_send_on_off(uint16_t short_addr, uint8_t endpoint, uin
     g_stub.inj_send_endpoint = endpoint;
     g_stub.inj_send_on_off = on_off;
     return g_stub.inj_send_ret;
+}
+
+static esp_err_t injected_send_level(uint16_t short_addr, uint8_t level)
+{
+    g_stub.inj_send_short_addr = short_addr;
+    g_stub.inj_send_level = level;
+    return ESP_OK;
 }
 
 static esp_err_t injected_wifi_save_credentials(const char *ssid, const char *password)
@@ -174,6 +183,21 @@ esp_err_t gateway_device_zigbee_get_network_status(zigbee_service_handle_t handl
     }
     memset(out_status, 0, sizeof(*out_status));
     return ESP_OK;
+}
+
+esp_err_t gateway_device_zigbee_send_level(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t level)
+{
+    (void)handle;
+    g_stub.facade_send_short_addr = short_addr;
+    g_stub.facade_send_level = level;
+    return ESP_OK;
+}
+
+uint8_t gateway_device_zigbee_get_level(zigbee_service_handle_t handle, uint16_t short_addr)
+{
+    (void)handle;
+    (void)short_addr;
+    return GATEWAY_LEVEL_NONE;
 }
 
 gateway_on_off_state_t gateway_device_zigbee_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr)
@@ -391,6 +415,22 @@ static void test_usecase_control_with_injected_ops(void)
     assert(api_usecase_control(NULL, &req) == ESP_ERR_INVALID_ARG);
 }
 
+static void test_usecase_control_brightness(void)
+{
+    reset_stub();
+    const api_control_request_t req = {.addr = 0x1234, .level = 90};
+    assert(api_usecase_control(g_api_usecases, &req) == ESP_OK);
+    assert(g_stub.facade_send_calls == 0 && g_stub.facade_send_short_addr == 0x1234 && g_stub.facade_send_level == 90);
+
+    const api_service_ops_t ops = {.send_on_off = injected_send_on_off, .send_level = injected_send_level};
+    api_usecases_set_service_ops_with_handle(g_api_usecases, &ops);
+    assert(api_usecase_control(g_api_usecases, &req) == ESP_OK);
+    assert(g_stub.inj_send_calls == 0 && g_stub.inj_send_short_addr == 0x1234 && g_stub.inj_send_level == 90);
+    const api_service_ops_t without_level = {.send_on_off = injected_send_on_off};
+    api_usecases_set_service_ops_with_handle(g_api_usecases, &without_level);
+    assert(api_usecase_control(g_api_usecases, &req) == ESP_ERR_INVALID_ARG && g_stub.inj_send_calls == 0);
+}
+
 static void test_usecase_wifi_save_mapping(void)
 {
     reset_stub();
@@ -476,6 +516,7 @@ int main(void)
 {
     printf("Running host tests: api_usecases_host_test\n");
     test_usecase_control_with_injected_ops();
+    test_usecase_control_brightness();
     test_usecase_wifi_save_mapping();
     test_usecase_factory_reset_mapping();
     test_default_ops_fallback_uses_facade();

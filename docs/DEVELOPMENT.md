@@ -88,7 +88,7 @@ Self-test build overlay конфігурації: `sdkconfig.selftest`.
 | `GET /api/v1/health` | стан Zigbee, Wi-Fi, пам'яті, останні помилки |
 | `GET /api/v1/lqi` | якість зв'язку з пристроями |
 | `POST /api/v1/permit_join` | відкрити мережу для нових пристроїв |
-| `POST /api/v1/control` | команда On/Off: `{"addr": 4097, "cmd": 1}`; поле `ep` необов'язкове |
+| `POST /api/v1/control` | команда On/Off: `{"addr": 4097, "cmd": 1}`; поле `ep` необов'язкове. Яскравість: `{"addr": 4097, "level": 127}`, від 1 до 254; вмикає лампу |
 | `POST /api/v1/rename`, `POST /api/v1/delete` | перейменувати або видалити пристрій |
 | `GET /api/v1/wifi/scan`, `POST /api/v1/settings/wifi` | знайти мережі, зберегти мережу |
 | `GET /api/v1/settings/ap` | пароль точки доступу |

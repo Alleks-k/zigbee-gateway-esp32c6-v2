@@ -38,8 +38,17 @@ gateway_status_t device_service_delete(device_service_handle_t handle, uint16_t 
 /* Last On/Off state reported by the device. Listeners are notified only when it changes. */
 gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint16_t addr, gateway_on_off_state_t state);
 gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t addr);
+/*
+ * Last brightness reported by the device, GATEWAY_LEVEL_NONE if it has none. It stays when the device stops answering,
+ * because it also says that the device is a lamp with brightness.
+ */
+gateway_status_t device_service_set_level(device_service_handle_t handle, uint16_t addr, uint8_t level);
+uint8_t device_service_get_level(device_service_handle_t handle, uint16_t addr);
 /* Devices with a current network address. */
 int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out, size_t max_items);
-/* Every saved device and its On/Off state. Without a network address (GATEWAY_SHORT_ADDR_NONE) the state is unknown. */
+/*
+ * Every saved device, its On/Off state and brightness. Without a network address (GATEWAY_SHORT_ADDR_NONE) the state is
+ * unknown.
+ */
 int device_service_get_saved(device_service_handle_t handle, zb_device_t *out, gateway_on_off_state_t *out_states,
-                             size_t max_items);
+                             uint8_t *out_levels, size_t max_items);

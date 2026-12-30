@@ -577,6 +577,38 @@
         window.fetch = beforeControlFetch;
         addResult(controlBodies.join() === '{"addr":4097,"cmd":1},{"addr":4097,"cmd":0}', 'commands leave the endpoint to the gateway');
 
+        const lampB = (level, on = true) => window.renderDevices([
+            { short_addr: 0x1001, name: 'Lamp A', on: true }, { short_addr: 0x1002, name: 'Lamp B', on, level }]);
+        const slider = () => document.querySelector('#deviceList .dev-level input');
+        const percents = [1, 2, 127, 254].map((level) => { lampB(level); return `${slider().value} ${slider().nextSibling.textContent}`; });
+        addResult(percents.join() === '1 1%,1 1%,50 50%,100 100%' && document.querySelectorAll('#deviceList .dev-level').length === 1,
+            'only a lamp with brightness has a slider');
+
+        controlBodies.length = 0;
+        window.fetch = async (url, options = {}) => {
+            controlBodies.push(options.body);
+            return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
+        };
+        const move = (value) => { slider().value = value; slider().dispatchEvent(new Event('input')); };
+        slider().dispatchEvent(new PointerEvent('pointerdown'));
+        const held = slider();
+        move(30);
+        lampB(200);
+        const kept = slider() === held && held.nextSibling.textContent === '30%' && controlBodies.length === 0;
+        window.dispatchEvent(new PointerEvent('pointerup'));
+        slider().dispatchEvent(new Event('change'));
+        await waitFor(() => slider() !== held, 2000, 'list after the slider is released');
+        addResult(kept && slider().value === '79' && controlBodies.join() === '{"addr":4098,"level":76}',
+            'a device list does not take the slider away, the brightness is sent once');
+        slider().focus();
+        lampB(127);
+        addResult(document.activeElement === slider() && slider().value === '50', 'the slider keeps the keyboard focus');
+        controlBodies.length = 0;
+        [1, 100].forEach((value) => { move(value); slider().dispatchEvent(new Event('change')); });
+        await waitFor(() => controlBodies.length === 2, 2000, 'brightness requests');
+        window.fetch = beforeControlFetch;
+        addResult(controlBodies.join() === '{"addr":4098,"level":3},{"addr":4098,"level":254}', 'the slider covers the whole range');
+
         const notice = byId('setupNotice');
         const setupState = () => ({
             notice: notice.offsetHeight > 0,
@@ -594,6 +626,8 @@
         addResult(JSON.stringify(setupState()) === '{"notice":false,"saved":false,"locked":"false,false,false"}', 'no setup notice in normal mode');
         addResult(await showSetup(true, true) === '{"notice":true,"saved":true,"locked":"true,true,true"}' &&
             notice.textContent.includes('Режим налаштування: Zigbee вимкнено'), 'setup mode is explained and device buttons are off');
+        lampB(127);
+        addResult(slider().disabled, 'the slider is off in setup mode');
         const sentBefore = controlBodies.length;
         document.querySelector('#deviceList .btn-on').click();
         addResult(controlBodies.length === sentBefore, 'no command is sent in setup mode');

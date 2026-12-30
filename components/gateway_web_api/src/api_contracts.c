@@ -12,7 +12,10 @@ static esp_err_t parse_control_root(cJSON *root, api_control_request_t *out)
     cJSON *addr_item = cJSON_GetObjectItem(root, "addr");
     cJSON *ep_item = cJSON_GetObjectItem(root, "ep");
     cJSON *cmd_item = cJSON_GetObjectItem(root, "cmd");
-    if (!cJSON_IsNumber(addr_item) || !cJSON_IsNumber(cmd_item) || (ep_item && !cJSON_IsNumber(ep_item))) {
+    cJSON *level_item = cJSON_GetObjectItem(root, "level");
+    /* Either a command or a brightness. The brightness goes to the endpoint of the On/Off server. */
+    if (!cJSON_IsNumber(addr_item) || !cJSON_IsNumber(level_item ? level_item : cmd_item) ||
+        (level_item && (cmd_item || ep_item)) || (ep_item && !cJSON_IsNumber(ep_item))) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -22,13 +25,17 @@ static esp_err_t parse_control_root(cJSON *root, api_control_request_t *out)
     if (ep_item && (ep_item->valueint <= 0 || ep_item->valueint > 240)) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!(cmd_item->valueint == 0 || cmd_item->valueint == 1)) {
+    if (level_item && (level_item->valueint < 1 || level_item->valueint > GATEWAY_LEVEL_MAX)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!level_item && !(cmd_item->valueint == 0 || cmd_item->valueint == 1)) {
         return ESP_ERR_INVALID_ARG;
     }
 
     out->addr = (uint16_t)addr_item->valueint;
     out->ep = ep_item ? (uint8_t)ep_item->valueint : 0;
-    out->cmd = (uint8_t)cmd_item->valueint;
+    out->cmd = level_item ? 0 : (uint8_t)cmd_item->valueint;
+    out->level = level_item ? (uint8_t)level_item->valueint : GATEWAY_LEVEL_NONE;
     return ESP_OK;
 }
 

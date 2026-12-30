@@ -30,6 +30,10 @@ typedef struct {
     bool responsive;     /* answered an On/Off read since it was last seen joining */
     bool reporting;      /* was asked to report changes since then */
     uint8_t unanswered;
+    bool level_reporting;     /* the same as above for the brightness */
+    bool level_pending;       /* asked for the brightness, neither it nor an On/Off state has come since */
+    uint8_t level_unanswered; /* how often in a row the On/Off state came instead */
+    int64_t level_asked_at_us;
 } on_off_poll_entry_t;
 
 struct gateway_zigbee_runtime {
@@ -61,6 +65,8 @@ void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_add
 uint8_t on_off_endpoint(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr);
 void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
                          const esp_zb_zcl_attribute_t *attribute);
+void level_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
+                        const esp_zb_zcl_attribute_t *attribute, bool report);
 /* Share the radio so that devices find the network for this time. 0 means the network is closed. */
 void join_radio_network_open(uint8_t seconds);
 /* Give Zigbee priority over Wi-Fi while a joining device exchanges its key. */

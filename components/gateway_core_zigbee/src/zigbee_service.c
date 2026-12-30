@@ -31,6 +31,13 @@ static esp_err_t runtime_send_on_off_not_supported(uint16_t short_addr, uint8_t 
     return ESP_ERR_NOT_SUPPORTED;
 }
 
+static esp_err_t runtime_send_level_not_supported(uint16_t short_addr, uint8_t level)
+{
+    (void)short_addr;
+    (void)level;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 static esp_err_t runtime_delete_device_not_supported(uint16_t short_addr)
 {
     (void)short_addr;
@@ -46,6 +53,7 @@ static esp_err_t runtime_rename_device_not_supported(uint16_t short_addr, const 
 
 static const zigbee_service_runtime_ops_t s_default_runtime_ops = {
     .send_on_off = runtime_send_on_off_not_supported,
+    .send_level = runtime_send_level_not_supported,
     .delete_device = runtime_delete_device_not_supported,
     .rename_device = runtime_rename_device_not_supported,
 };
@@ -184,6 +192,22 @@ esp_err_t zigbee_service_send_on_off(zigbee_service_handle_t handle, uint16_t sh
 gateway_on_off_state_t zigbee_service_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr)
 {
     return handle ? device_service_get_on_off(handle->device_service, short_addr) : GATEWAY_ON_OFF_UNKNOWN;
+}
+
+esp_err_t zigbee_service_send_level(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t level)
+{
+    if (!handle || !handle->runtime_ops || !handle->runtime_ops->send_level) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (level > GATEWAY_LEVEL_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return handle->runtime_ops->send_level(short_addr, level < GATEWAY_LEVEL_MIN ? GATEWAY_LEVEL_MIN : level);
+}
+
+uint8_t zigbee_service_get_level(zigbee_service_handle_t handle, uint16_t short_addr)
+{
+    return handle ? device_service_get_level(handle->device_service, short_addr) : GATEWAY_LEVEL_NONE;
 }
 
 int zigbee_service_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out, size_t max_items)

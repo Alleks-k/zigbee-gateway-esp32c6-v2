@@ -21,6 +21,9 @@ typedef struct {
     int lost_answers;
     int lost_reads;
     int reads;
+    uint8_t level; /* 0: no Level Control */
+    int lost_level_reads;
+    int level_reads;
 } lamp_t;
 
 static struct gateway_zigbee_runtime g_runtime;
@@ -34,6 +37,8 @@ static lamp_t g_lamps[MAX_DEVICES];
 static int g_lamp_count;
 static int g_binds;
 static int g_report_configs;
+static int g_level_binds;
+static int g_level_report_configs;
 static int g_matches;
 static uint32_t g_question_until[STACK_QUESTIONS];
 static bool g_match_send_fails;
@@ -127,9 +132,9 @@ esp_err_t esp_zb_zdo_match_cluster(esp_zb_zdo_match_desc_req_param_t *param, esp
 
 void esp_zb_zdo_device_bind_req(esp_zb_zdo_bind_req_param_t *req, esp_zb_zdo_bind_callback_t cb, void *ctx)
 {
-    assert(req->cluster_id == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF);
+    assert(req->cluster_id == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF || req->cluster_id == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL);
     assert(req->dst_address_u.addr_long[0] == 9);
-    g_binds++;
+    *(req->cluster_id == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF ? &g_binds : &g_level_binds) += 1;
     g_bound_endpoint = req->src_endp;
     int free_slot = take_request_slot();
     for (int i = 0; i < g_lamp_count; i++) {
@@ -144,7 +149,13 @@ void esp_zb_zdo_device_bind_req(esp_zb_zdo_bind_req_param_t *req, esp_zb_zdo_bin
 
 uint8_t esp_zb_zcl_config_report_cmd_req(esp_zb_zcl_config_report_cmd_t *cmd)
 {
-    assert(cmd->record_number == 1 && cmd->record_field->attrType == ESP_ZB_ZCL_ATTR_TYPE_BOOL);
+    assert(cmd->record_number == 1);
+    if (cmd->clusterID == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL) {
+        assert(cmd->record_field->attrType == ESP_ZB_ZCL_ATTR_TYPE_U8 && *(uint8_t *)cmd->record_field->reportable_change == 1);
+        g_level_report_configs++;
+        return 0;
+    }
+    assert(cmd->clusterID == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF && cmd->record_field->attrType == ESP_ZB_ZCL_ATTR_TYPE_BOOL);
     g_report_configs++;
     return 0;
 }
@@ -159,12 +170,31 @@ static void lamp_sends_state(lamp_t *lamp)
     on_off_handle_value(&g_runtime, &src, lamp->endpoint, &attribute);
 }
 
+static void lamp_sends_level(lamp_t *lamp, uint8_t level, bool report)
+{
+    esp_zb_zcl_addr_t src = {.addr_type = ESP_ZB_ZCL_ADDR_TYPE_SHORT, .u.short_addr = lamp->short_addr};
+    esp_zb_zcl_attribute_t attribute = {
+        .id = ESP_ZB_ZCL_ATTR_LEVEL_CONTROL_CURRENT_LEVEL_ID,
+        .data = {.type = ESP_ZB_ZCL_ATTR_TYPE_U8, .size = 1, .value = &level},
+    };
+    level_handle_value(&g_runtime, &src, lamp->endpoint, &attribute, report);
+}
+
 uint8_t esp_zb_zcl_read_attr_cmd_req(esp_zb_zcl_read_attr_cmd_t *cmd)
 {
     assert(cmd->attr_number == 1 && cmd->attr_field[0] == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID);
     for (int i = 0; i < g_lamp_count; i++) {
         lamp_t *lamp = &g_lamps[i];
         if (lamp->short_addr != cmd->zcl_basic_cmd.dst_addr_u.addr_short || lamp->endpoint != cmd->zcl_basic_cmd.dst_endpoint) {
+            continue;
+        }
+        if (cmd->clusterID == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL) {
+            lamp->level_reads++;
+            if (lamp->lost_level_reads > 0) {
+                lamp->lost_level_reads--;
+            } else if (lamp->powered && lamp->level != 0) {
+                lamp_sends_level(lamp, lamp->level, false);
+            }
             continue;
         }
         lamp->reads++;
@@ -232,6 +262,8 @@ static void set_up(int lamp_count)
     g_now = 0;
     g_binds = 0;
     g_report_configs = 0;
+    g_level_binds = 0;
+    g_level_report_configs = 0;
     g_matches = 0;
     memset(g_question_until, 0, sizeof(g_question_until));
     g_match_send_fails = false;
@@ -594,6 +626,107 @@ static void test_endpoint_1_is_tried_if_the_question_fails(void)
     }
 }
 
+static uint8_t shown_level(uint16_t short_addr)
+{
+    return device_service_get_level(g_runtime.device_service, short_addr);
+}
+
+static void test_brightness_is_found_and_followed(void)
+{
+    set_up(2);
+    g_lamps[0].endpoint = 11;
+    g_lamps[0].level = 200;
+    run_for(10 * SECOND);
+    assert(shown_level(0x100) == 200 && shown_level(0x101) == GATEWAY_LEVEL_NONE);
+    assert(g_level_binds == 1 && g_level_report_configs == 1 && g_binds == 2);
+
+    /* The steps on the way to the new brightness are not shown. */
+    g_lamps[0].level = 90;
+    lamp_sends_level(&g_lamps[0], 1, true);
+    assert(shown_level(0x100) == 200);
+    run_for(SECOND);
+    assert(shown_level(0x100) == 90);
+
+    /* A report of the known brightness causes no traffic. */
+    int reads = g_lamps[0].reads;
+    lamp_sends_level(&g_lamps[0], 90, true);
+    run_for(SECOND);
+    assert(g_lamps[0].reads == reads);
+
+    lamp_sends_level(&g_lamps[0], 255, false);
+    assert(shown_level(0x100) == 254);
+    lamp_sends_level(&g_lamps[0], 0, false);
+    assert(shown_level(0x100) == 1);
+    lamp_t other = {.short_addr = 0x100, .endpoint = 12};
+    lamp_sends_level(&other, 50, false);
+    assert(shown_level(0x100) == 1);
+}
+
+static void test_lamp_without_brightness_is_asked_rarely(void)
+{
+    set_up(1);
+    run_for(3600 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON && shown_level(0x100) == GATEWAY_LEVEL_NONE);
+    assert(g_lamps[0].level_reads >= 10 && g_lamps[0].level_reads <= 16 && g_level_binds == 0);
+    /* If the answers were only lost, the brightness is found later. */
+    g_lamps[0].level = 70;
+    run_for(340 * SECOND);
+    assert(shown_level(0x100) == 70);
+}
+
+static void test_brightness_survives_lost_answers_and_reports(void)
+{
+    set_up(1);
+    g_lamps[0].level = 70;
+    run_for(10 * SECOND);
+    g_lamps[0].lost_level_reads = 2;
+    for (int i = 0; i < 20; i++) {
+        /* The button on the lamp. */
+        g_lamps[0].on ^= 1;
+        lamp_sends_state(&g_lamps[0]);
+        assert(shown_level(0x100) == 70);
+    }
+    run_for(100 * SECOND);
+    assert(g_lamps[0].lost_level_reads == 0 && shown_level(0x100) == 70);
+
+    /* Other firmware without brightness. */
+    g_lamps[0].level = 0;
+    run_for(100 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON && shown_level(0x100) == GATEWAY_LEVEL_NONE);
+}
+
+static void test_brightness_after_power_loss(void)
+{
+    set_up(1);
+    g_lamps[0].level = 70;
+    run_for(10 * SECOND);
+    g_lamps[0].powered = false;
+    run_for(3600 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_UNKNOWN && shown_level(0x100) == 70);
+    /* It is read together with the first answer, not a round later. */
+    g_lamps[0].powered = true;
+    g_lamps[0].level = 30;
+    while (shown(0x100) == GATEWAY_ON_OFF_UNKNOWN) {
+        run_for(100);
+    }
+    assert(shown_level(0x100) == 30);
+}
+
+static void test_brightness_reports_share_the_places(void)
+{
+    set_up(MAX_DEVICES);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        g_lamps[i].level = 70;
+    }
+    g_bind_answers_lost = true;
+    run_for(300 * SECOND);
+    g_bind_answers_lost = false;
+    run_for(300 * SECOND);
+    for (int i = 0; i < MAX_DEVICES; i++) {
+        assert(g_runtime.on_off_poll[i].reporting && g_runtime.on_off_poll[i].level_reporting);
+    }
+}
+
 int main(void)
 {
     printf("Running host tests: on_off_poll_host_test\n");
@@ -616,6 +749,11 @@ int main(void)
     test_endpoint_is_forgotten_if_nothing_matches();
     test_lamp_with_another_profile();
     test_endpoint_1_is_tried_if_the_question_fails();
+    test_brightness_is_found_and_followed();
+    test_lamp_without_brightness_is_asked_rarely();
+    test_brightness_survives_lost_answers_and_reports();
+    test_brightness_after_power_loss();
+    test_brightness_reports_share_the_places();
     printf("Host tests passed: on_off_poll_host_test\n");
     return 0;
 }

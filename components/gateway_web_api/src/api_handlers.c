@@ -90,7 +90,7 @@ esp_err_t api_control_handler(httpd_req_t *req)
         return http_error_send_esp(req, ESP_ERR_INVALID_ARG, "Missing parameters");
     }
 
-    ESP_LOGI(TAG, "Web Control: addr=0x%04x, ep=%d, cmd=%d", in.addr, in.ep, in.cmd);
+    ESP_LOGI(TAG, "Web Control: addr=0x%04x, ep=%d, cmd=%d, level=%d", in.addr, in.ep, in.cmd, in.level);
     esp_err_t err = api_usecase_control(usecases, &in);
     if (err != ESP_OK) {
         return http_error_send_esp(req, err, "Failed to send command");

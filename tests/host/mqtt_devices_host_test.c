@@ -8,12 +8,13 @@
 #define LAMP "0807060504030201"
 #define LAMP_CONFIG "homeassistant/light/zigbee_gateway_" GW "/" LAMP "/config"
 #define LAMP_STATE "zigbee_gateway/" GW "/" LAMP "/state"
+#define LAMP_BRIGHTNESS "zigbee_gateway/" GW "/" LAMP "/brightness"
 #define LAMP_AVAILABILITY "zigbee_gateway/" GW "/" LAMP "/availability"
 
 /* The retained messages of a broker. */
 typedef struct {
     char topic[GATEWAY_MQTT_TOPIC_SIZE];
-    char payload[1024];
+    char payload[1280];
 } message_t;
 
 static message_t s_broker[64];
@@ -164,8 +165,64 @@ static void test_names_in_json(void)
 
     /* The longest possible message still fits. */
     memset(lamp.record.name, 1, GATEWAY_DEVICE_NAME_MAX_LEN);
+    lamp.level = 100;
     gateway_mqtt_devices_sync(&devices, &lamp, 1);
     assert(strstr(retained(LAMP_CONFIG), "\\u0001\"},\"origin\":{\"name\":\"Zigbee Gateway\"}}"));
+}
+
+static void test_lamp_with_brightness(void)
+{
+    forget_broker();
+    gateway_mqtt_devices_t devices = connection();
+    gateway_mqtt_device_t lamp = device(1, "Lamp", GATEWAY_ON_OFF_ON);
+    lamp.level = 100;
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(s_published == 4 && strcmp(retained(LAMP_BRIGHTNESS), "100") == 0);
+    assert(strstr(retained(LAMP_CONFIG), "/set\",\"brightness_state_topic\":\"" LAMP_BRIGHTNESS "\","
+                                         "\"brightness_command_topic\":\"zigbee_gateway/" GW "/" LAMP "/set_brightness\","
+                                         "\"brightness_scale\":254,\"availability\":["));
+    lamp.level = 254;
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(s_published == 5 && strcmp(retained(LAMP_BRIGHTNESS), "254") == 0);
+
+    /* It returns with another brightness, which must be there before the lamp is available. */
+    lamp.state = GATEWAY_ON_OFF_UNKNOWN;
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(s_published == 6 && strstr(retained(LAMP_CONFIG), "brightness"));
+    lamp.state = GATEWAY_ON_OFF_ON;
+    lamp.level = 9;
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(s_published == 8 && strcmp(retained(LAMP_BRIGHTNESS), "9") == 0);
+    assert(strcmp(s_last_topic, LAMP_AVAILABILITY) == 0);
+
+    gateway_mqtt_devices_sync(&devices, &lamp, 0);
+    assert(s_broker_count == 0);
+}
+
+static void test_brightness_found_later(void)
+{
+    forget_broker();
+    gateway_mqtt_devices_t devices = connection();
+    gateway_mqtt_device_t lamp = device(1, "Lamp", GATEWAY_ON_OFF_ON);
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(!strstr(retained(LAMP_CONFIG), "brightness") && !retained(LAMP_BRIGHTNESS));
+    lamp.level = 100;
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(strstr(retained(LAMP_CONFIG), "brightness") && retained(LAMP_BRIGHTNESS));
+    /* The same address with firmware without brightness. */
+    lamp.level = GATEWAY_LEVEL_NONE;
+    gateway_mqtt_devices_sync(&devices, &lamp, 1);
+    assert(!strstr(retained(LAMP_CONFIG), "brightness"));
+}
+
+static void test_brightness_commands(void)
+{
+    assert(gateway_mqtt_devices_parse_level("254x", 3) == 254);
+    assert(gateway_mqtt_devices_parse_level("1", 1) == 1);
+    const char *const bad[] = {"", "0", "255", "999", "1000", "-1", "12.5", "ON"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        assert(gateway_mqtt_devices_parse_level(bad[i], strlen(bad[i])) == GATEWAY_LEVEL_NONE);
+    }
 }
 
 static void test_deleted_lamp_disappears(void)
@@ -266,6 +323,9 @@ int main(void)
     test_device_without_on_off_is_not_a_lamp();
     test_rename_keeps_the_lamp();
     test_names_in_json();
+    test_lamp_with_brightness();
+    test_brightness_found_later();
+    test_brightness_commands();
     test_deleted_lamp_disappears();
     test_lamp_deleted_without_connection();
     test_failed_message_is_sent_later();

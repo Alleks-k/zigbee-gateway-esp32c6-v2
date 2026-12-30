@@ -248,17 +248,25 @@ esp_err_t gateway_zigbee_runtime_action_handler(esp_zb_core_action_callback_id_t
         if (report->cluster == ESP_ZB_ZCL_CLUSTER_ID_ON_OFF &&
             report->attribute.id == ESP_ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID) {
             on_off_handle_value(runtime, &report->src_address, report->src_endpoint, &report->attribute);
+        } else if (report->cluster == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL) {
+            level_handle_value(runtime, &report->src_address, report->src_endpoint, &report->attribute, true);
         }
         refresh_lqi_from_live_event(runtime, "report_attr");
         break;
     }
     case ESP_ZB_CORE_CMD_READ_ATTR_RESP_CB_ID: {
         const esp_zb_zcl_cmd_read_attr_resp_message_t *resp = (const esp_zb_zcl_cmd_read_attr_resp_message_t *)message;
-        if (resp->info.cluster != ESP_ZB_ZCL_CLUSTER_ID_ON_OFF) {
+        bool level = resp->info.cluster == ESP_ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL;
+        if (!level && resp->info.cluster != ESP_ZB_ZCL_CLUSTER_ID_ON_OFF) {
             break;
         }
         for (const esp_zb_zcl_read_attr_resp_variable_t *var = resp->variables; var; var = var->next) {
-            if (var->status == ESP_ZB_ZCL_STATUS_SUCCESS) {
+            if (var->status != ESP_ZB_ZCL_STATUS_SUCCESS) {
+                continue;
+            }
+            if (level) {
+                level_handle_value(runtime, &resp->info.src_address, resp->info.src_endpoint, &var->attribute, false);
+            } else {
                 on_off_handle_value(runtime, &resp->info.src_address, resp->info.src_endpoint, &var->attribute);
             }
         }

@@ -21,7 +21,10 @@
 
 static const char *TAG = "MQTT";
 static _Atomic(TaskHandle_t) s_task;
+/* Of the current client, which may still use the previous settings. */
 static _Atomic int s_state = GATEWAY_MQTT_OFF;
+static atomic_uint s_changes;
+static atomic_uint s_changes_applied;
 static esp_mqtt_client_handle_t s_client; /* only the task below */
 static char s_client_id[32];
 static char s_status_topic[48];
@@ -35,7 +38,7 @@ static void set_state(gateway_mqtt_state_t state)
 
 static void on_event(gateway_mqtt_event_t event)
 {
-    set_state(gateway_mqtt_next_state(gateway_mqtt_get_state(), event));
+    set_state(gateway_mqtt_next_state((gateway_mqtt_state_t)atomic_load(&s_state), event));
 }
 
 static gateway_mqtt_event_t error_event(const esp_mqtt_error_codes_t *error)
@@ -56,8 +59,9 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t event_i
     const esp_mqtt_event_t *event = (const esp_mqtt_event_t *)event_data;
     switch ((esp_mqtt_event_id_t)event_id) {
     case MQTT_EVENT_CONNECTED:
-        (void)esp_mqtt_client_publish(event->client, s_status_topic, "online", 0, 1, 1);
         on_event(GATEWAY_MQTT_EVENT_CONNECTED);
+        /* If this fails, the client reports the broken connection from inside the call. */
+        (void)esp_mqtt_client_publish(event->client, s_status_topic, "online", 0, 1, 1);
         break;
     case MQTT_EVENT_ERROR:
         /* A refused subscription does not break the connection. */
@@ -78,7 +82,7 @@ static void disconnect(void)
     if (!s_client) {
         return;
     }
-    if (gateway_mqtt_get_state() == GATEWAY_MQTT_CONNECTED) {
+    if (atomic_load(&s_state) == GATEWAY_MQTT_CONNECTED) {
         /* The broker sends the last will only when a connection breaks, not after a proper goodbye. */
         (void)esp_mqtt_client_publish(s_client, s_status_topic, "offline", 0, 0, 1);
     }
@@ -116,23 +120,31 @@ static esp_err_t connect_with(const gateway_mqtt_settings_t *settings)
     return esp_mqtt_client_start(s_client);
 }
 
+static void begin(gateway_mqtt_state_t state, unsigned change)
+{
+    set_state(state);
+    atomic_store(&s_changes_applied, change);
+}
+
 static esp_err_t apply_settings(void)
 {
+    /* Before the settings are read: a change made after this is applied by the next call. */
+    const unsigned change = atomic_load(&s_changes);
     disconnect();
 
     gateway_mqtt_settings_t settings;
     gateway_status_t status = config_service_get_mqtt_settings(&settings);
     if (status != GATEWAY_STATUS_OK) {
         ESP_LOGE(TAG, "Settings are not readable: %d", (int)status);
-        set_state(GATEWAY_MQTT_OFF);
+        begin(GATEWAY_MQTT_OFF, change);
         return ESP_FAIL;
     }
     if (!settings.enabled) {
-        set_state(GATEWAY_MQTT_OFF);
+        begin(GATEWAY_MQTT_OFF, change);
         return ESP_OK;
     }
 
-    set_state(GATEWAY_MQTT_CONNECTING);
+    begin(GATEWAY_MQTT_CONNECTING, change);
     esp_err_t err = connect_with(&settings);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Client is not started: %s", esp_err_to_name(err));
@@ -146,6 +158,8 @@ static esp_err_t apply_settings(void)
 static void mqtt_task(void *arg)
 {
     (void)arg;
+    /* Before the settings are read, so that no change is missed. */
+    atomic_store(&s_task, xTaskGetCurrentTaskHandle());
     for (;;) {
         esp_err_t err = apply_settings();
         (void)ulTaskNotifyTake(pdTRUE, err == ESP_OK ? portMAX_DELAY : pdMS_TO_TICKS(RETRY_MS));
@@ -161,22 +175,23 @@ esp_err_t gateway_mqtt_start(void)
     snprintf(s_client_id, sizeof(s_client_id), "zigbee-gateway-%s", id);
     snprintf(s_status_topic, sizeof(s_status_topic), "zigbee_gateway/%s/status", id);
 
-    TaskHandle_t task = NULL;
-    ESP_RETURN_ON_FALSE(xTaskCreate(mqtt_task, "mqtt_settings", 4096, NULL, 2, &task) == pdPASS, ESP_ERR_NO_MEM, TAG,
-                        "task");
-    atomic_store(&s_task, task);
-    return ESP_OK;
+    return xTaskCreate(mqtt_task, "mqtt_settings", 4096, NULL, 2, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 void gateway_mqtt_settings_changed(void)
 {
     TaskHandle_t task = atomic_load(&s_task);
     if (task) {
+        atomic_fetch_add(&s_changes, 1);
         xTaskNotifyGive(task);
     }
 }
 
 gateway_mqtt_state_t gateway_mqtt_get_state(void)
 {
+    /* Closing the old connection takes seconds; its state says nothing about the new settings. */
+    if (atomic_load(&s_changes) != atomic_load(&s_changes_applied)) {
+        return GATEWAY_MQTT_CONNECTING;
+    }
     return (gateway_mqtt_state_t)atomic_load(&s_state);
 }

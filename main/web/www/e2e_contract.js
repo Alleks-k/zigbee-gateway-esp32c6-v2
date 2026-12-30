@@ -154,7 +154,7 @@
             mqttSaves.push(body);
             if (mqttRefuse) return jsonResponse({ status: 'error', error: { code: mqttRefuse, message: 'x' } }, 409);
             const { password, ...rest } = body;
-            Object.assign(mqtt, rest, { state: body.enabled ? 'connecting' : 'off' });
+            Object.assign(mqtt, rest, { state: 'connecting' }); // the gateway closes the old connection first
             if (password) mqtt.has_password = true;
             return jsonResponse({ status: 'ok', data: { message: 'Saved' } });
         }
@@ -303,6 +303,12 @@
         addResult(mqttText().includes('логін або пароль'), 'a refused MQTT password is explained');
         sentMqtt = await submitMqtt();
         addResult(!('password' in sentMqtt), 'an empty field keeps the saved MQTT password');
+        typeMqtt('mqttPassword', 'ї'.repeat(65));
+        const savesBefore = mqttSaves.length;
+        byId('mqttForm').requestSubmit();
+        addResult(mqttSaves.length === savesBefore && byId('toast').textContent.includes('задовгий'),
+            'a too long MQTT password is refused before it is sent');
+        byId('mqttPassword').value = '';
         mqttRefuse = 'password_needed';
         typeMqtt('mqttHost', '192.168.1.11');
         await submitMqtt();
@@ -314,6 +320,10 @@
         mqtt.state = 'off';
         await window.fetchMqtt();
         addResult(mqttText().includes('після запуску Zigbee'), 'MQTT that has not started yet is explained');
+
+        byId('mqttEnabled').checked = false;
+        await submitMqtt();
+        addResult(mqttText() === 'Вимкнено.', 'turning MQTT off is shown at once');
 
         const firmwareState = () => byId('firmwareState').textContent;
         addResult(byId('firmwareVersion').textContent === 'Версія: v1 (0abcdef0)', 'running firmware version is shown');

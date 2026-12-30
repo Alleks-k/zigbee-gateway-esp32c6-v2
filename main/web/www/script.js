@@ -307,6 +307,7 @@ let mqttTimer = null;
 
 function showMqtt(data) {
     let text = MQTT_STATE_TEXT[data.state] || 'Вимкнено.';
+    if (!data.enabled) text = 'Вимкнено.';
     if (data.enabled && data.state === 'off') text = 'Підключення почнеться після запуску Zigbee.';
     updateElementText('mqttState', text);
     if (mqttEdited) return;
@@ -330,7 +331,7 @@ async function fetchMqtt() {
         if (request !== mqttRequest) return;
         showMqtt(resp.data);
         if (resp.data.state === 'connecting') {
-            mqttTimer = setTimeout(() => { if (!signedOut) fetchMqtt(); }, 1500);
+            mqttTimer = setTimeout(() => { if (!signedOut && !firmwareUpdating) fetchMqtt(); }, 1500);
         }
     } catch (err) {
         console.error('MQTT settings error:', err);
@@ -347,6 +348,11 @@ async function saveMqtt() {
     };
     if (settings.enabled && !settings.host) {
         showToast('Введіть адресу брокера.');
+        return;
+    }
+    const bytes = (text) => new TextEncoder().encode(text).length;
+    if (bytes(settings.username) > 64 || bytes(field('mqttPassword').value) > 128) {
+        showToast('Логін або пароль задовгий. Українська літера займає два символи з 64 для логіна і 128 для пароля.');
         return;
     }
     // Порожнє поле означає «залишити збережений пароль».
@@ -374,6 +380,9 @@ async function saveMqtt() {
 }
 
 async function logout() {
+    const mqttPassword = document.getElementById('mqttPassword');
+    if (mqttPassword) mqttPassword.value = '';
+    mqttEdited = false;
     updateElementText('apPassword', '');
     try {
         await postAuth('/auth/logout');

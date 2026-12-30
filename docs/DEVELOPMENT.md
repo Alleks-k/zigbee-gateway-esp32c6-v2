@@ -110,7 +110,7 @@ Self-test build overlay конфігурації: `sdkconfig.selftest`.
 - `components/gateway_core_state/` — runtime state store (network/wifi/lqi cache).
 - `components/gateway_core_storage/` — persistence layer (NVS KV/repositories/schema/partitions).
 - `components/gateway_core_zigbee|gateway_core_wifi|gateway_core_system|gateway_core_jobs|gateway_core_events/` — доменні та platform adapters.
-- `components/gateway_mqtt/` — з'єднання з MQTT-брокером.
+- `components/gateway_mqtt/` — з'єднання з MQTT-брокером і лампи в Home Assistant (MQTT Discovery); теми описано в `gateway_mqtt_devices.h`.
 - `components/gateway_net/` — підключення до Wi-Fi, точка доступу та мережеві налаштування.
 - `components/gateway_web/` — web facade (routes + composition API/WS/static).
 - `components/gateway_web_api|gateway_web_ws|gateway_web_static/` — API handlers/use-cases, WebSocket, static serving.

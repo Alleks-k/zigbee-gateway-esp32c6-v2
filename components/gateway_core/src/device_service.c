@@ -402,3 +402,26 @@ int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out
     device_service_lock_release(handle);
     return count;
 }
+
+int device_service_get_saved(device_service_handle_t handle, zb_device_t *out, gateway_on_off_state_t *out_states,
+                             size_t max_items)
+{
+    if (!handle || !out || !out_states) {
+        return 0;
+    }
+
+    device_service_lock_acquire(handle);
+
+    int count = 0;
+    for (; count < handle->device_count && (size_t)count < max_items; count++) {
+        /* Without an address the device is not polled, so its last state is not current. */
+        const device_on_off_entry_t *entry = handle->devices[count].short_addr != GATEWAY_SHORT_ADDR_NONE
+                                                 ? find_on_off_locked(handle, handle->devices[count].ieee_addr)
+                                                 : NULL;
+        out[count] = handle->devices[count];
+        out_states[count] = entry ? entry->state : GATEWAY_ON_OFF_UNKNOWN;
+    }
+
+    device_service_lock_release(handle);
+    return count;
+}

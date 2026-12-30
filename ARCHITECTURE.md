@@ -60,6 +60,9 @@
 - `components/gateway_mqtt`
 - Owns the ESP-MQTT client: connects with the saved settings, reconnects, publishes `zigbee_gateway/<id>/status`
   (`online`, or `offline` as the last will). Settings are applied in its own task, because stopping a client can block.
+- Shows the lamps in Home Assistant (MQTT Discovery). `GATEWAY_EVENT_DEVICE_LIST_CHANGED` wakes the same task, which sends
+  what differs from what the broker has been told; after each connection it sends everything. `gateway_mqtt_devices` holds
+  the messages and has no platform code. Commands go to `gateway_core_zigbee`.
 
 ### Web Facade
 - `components/gateway_web`

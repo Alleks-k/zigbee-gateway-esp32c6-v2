@@ -164,7 +164,7 @@ void gateway_app_start(void)
     ESP_ERROR_CHECK(gateway_zigbee_runtime_start(s_runtime_handles.zigbee_runtime));
     gateway_status_led_expect_zigbee();
 
-    esp_err_t mqtt_ret = gateway_mqtt_start();
+    esp_err_t mqtt_ret = gateway_mqtt_start(s_runtime_handles.device_service, s_runtime_handles.zigbee_service);
     if (mqtt_ret != ESP_OK) {
         ESP_LOGE(TAG, "MQTT is unavailable: %s", esp_err_to_name(mqtt_ret));
     }

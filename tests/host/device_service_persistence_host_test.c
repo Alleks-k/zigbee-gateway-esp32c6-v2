@@ -360,12 +360,21 @@ static void test_device_without_an_address_is_hidden_until_it_returns(void)
     set_ieee(ieee_b, 0x20);
     assert(device_service_add_with_ieee(handle, 0x0001, ieee_a) == GATEWAY_STATUS_OK);
     assert(device_service_update_name(handle, 0x0001, "Kitchen") == GATEWAY_STATUS_OK);
+    assert(device_service_set_on_off(handle, 0x0001, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
     assert(device_service_add_with_ieee(handle, 0x0001, ieee_b) == GATEWAY_STATUS_OK);
 
     gateway_device_record_t snapshot[MAX_DEVICES] = {0};
     assert(device_service_get_snapshot(handle, snapshot, MAX_DEVICES) == 1);
     assert(memcmp(snapshot[0].ieee_addr, ieee_b, sizeof(ieee_b)) == 0);
     assert(device_service_delete(handle, GATEWAY_SHORT_ADDR_NONE) == GATEWAY_STATUS_NOT_FOUND);
+
+    /* It is still saved, but its last state is not current any more. */
+    gateway_on_off_state_t states[MAX_DEVICES] = {0};
+    assert(device_service_set_on_off(handle, 0x0001, GATEWAY_ON_OFF_ON) == GATEWAY_STATUS_OK);
+    assert(device_service_get_saved(handle, snapshot, states, MAX_DEVICES) == 2);
+    assert(snapshot[0].short_addr == GATEWAY_SHORT_ADDR_NONE && states[0] == GATEWAY_ON_OFF_UNKNOWN);
+    assert(snapshot[1].short_addr == 0x0001 && states[1] == GATEWAY_ON_OFF_ON);
+    assert(device_service_get_saved(handle, snapshot, states, 1) == 1);
 
     assert(device_service_add_with_ieee(handle, 0x0002, ieee_a) == GATEWAY_STATUS_OK);
     assert(device_service_get_snapshot(handle, snapshot, MAX_DEVICES) == 2);

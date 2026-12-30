@@ -40,6 +40,6 @@ gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint1
 gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t addr);
 /* Devices with a current network address. */
 int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out, size_t max_items);
-/* Every saved device, also without a network address (GATEWAY_SHORT_ADDR_NONE), and its On/Off state. */
+/* Every saved device and its On/Off state. Without a network address (GATEWAY_SHORT_ADDR_NONE) the state is unknown. */
 int device_service_get_saved(device_service_handle_t handle, zb_device_t *out, gateway_on_off_state_t *out_states,
                              size_t max_items);

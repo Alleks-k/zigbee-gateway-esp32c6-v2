@@ -175,7 +175,10 @@ static void sync_device(gateway_mqtt_devices_t *devices, const gateway_mqtt_devi
         sent->available = available;
         sent->available_sent = true;
     }
-    /* A lamp without power since the gateway started keeps its earlier message; a new name is sent when it answers. */
+    /*
+     * A device that has not answered since this connection was made may be a sensor. If it is a lamp, the broker still
+     * has its earlier message, and a new name is sent when it answers.
+     */
     bool is_lamp = sent->config_sent || available;
     if (is_lamp && (!sent->config_sent || strcmp(sent->name_sent, device->record.name) != 0) &&
         send_config(devices, id, device->record.name)) {

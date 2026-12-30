@@ -27,6 +27,7 @@ idf_component_register(
         gateway_core_state
         gateway_core_system
         gateway_core_zigbee
+        gateway_mqtt
         gateway_net
         gateway_web_api
         gateway_web

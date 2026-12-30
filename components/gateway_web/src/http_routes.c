@@ -118,6 +118,9 @@ bool http_routes_register(httpd_handle_t server, ws_manager_handle_t ws_manager,
     ok &= register_guarded(server, "/api/v1/settings/led", HTTP_GET, api_led_settings_handler, usecases, web_auth);
     ok &= register_guarded(server, "/api/v1/settings/led", HTTP_POST, api_led_save_handler, usecases, web_auth);
 
+    ok &= register_guarded(server, "/api/v1/settings/mqtt", HTTP_GET, api_mqtt_settings_handler, usecases, web_auth);
+    ok &= register_guarded(server, "/api/v1/settings/mqtt", HTTP_POST, api_mqtt_save_handler, usecases, web_auth);
+
     /* Open to everyone: these are how a visitor signs in. The last two check the session themselves. */
     const httpd_uri_t auth_routes[] = {
         {.uri = "/api/v1/auth/status", .method = HTTP_GET, .handler = web_auth_status_handler, .user_ctx = web_auth},

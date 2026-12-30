@@ -201,6 +201,33 @@ esp_err_t config_repository_save_led_brightness(uint8_t value)
     return g_led.ret;
 }
 
+static struct {
+    esp_err_t ret;
+    bool found;
+    gateway_mqtt_settings_t value;
+} g_mqtt = {ESP_OK, false, {0}};
+
+esp_err_t config_repository_load_mqtt_settings(gateway_mqtt_settings_t *out, bool *found)
+{
+    *found = g_mqtt.found;
+    *out = g_mqtt.value;
+    return g_mqtt.ret;
+}
+
+esp_err_t config_repository_save_mqtt_settings(const gateway_mqtt_settings_t *settings)
+{
+    if (g_mqtt.ret == ESP_OK) {
+        g_mqtt.found = true;
+        g_mqtt.value = *settings;
+    }
+    return g_mqtt.ret;
+}
+
+esp_err_t config_repository_clear_mqtt_settings(void)
+{
+    return ESP_OK;
+}
+
 esp_err_t device_repository_clear(void)
 {
     return g_stub.clear_devices_ret;
@@ -353,6 +380,69 @@ static void test_led_brightness(void)
     assert(config_service_get_led_brightness() == GATEWAY_LED_BRIGHTNESS_OFF);
 }
 
+static void test_mqtt_settings(void)
+{
+    gateway_mqtt_settings_t out;
+    /* A record that does not make sense is the same as none. */
+    memset(&g_mqtt.value, 'x', sizeof(g_mqtt.value));
+    g_mqtt.value.enabled = true;
+    g_mqtt.found = true;
+    assert(config_service_get_mqtt_settings(&out) == GATEWAY_STATUS_OK);
+    assert(!out.enabled && out.port == GATEWAY_MQTT_DEFAULT_PORT && out.host[0] == '\0' && out.password[0] == '\0');
+    g_mqtt.found = false;
+
+    gateway_mqtt_settings_t in = {.enabled = true, .port = 1883, .host = "192.168.1.10", .username = "gw", .password = "one"};
+    assert(config_service_set_mqtt_settings(&in, false) == GATEWAY_STATUS_OK);
+    assert(config_service_get_mqtt_settings(&out) == GATEWAY_STATUS_OK);
+    assert(out.enabled && out.port == 1883 && strcmp(out.host, "192.168.1.10") == 0 && strcmp(out.password, "one") == 0);
+
+    /* Turning it off without the password keeps the password. */
+    in.enabled = false;
+    strcpy(in.password, "ignored");
+    assert(config_service_set_mqtt_settings(&in, true) == GATEWAY_STATUS_OK);
+    assert(!g_mqtt.value.enabled && strcmp(g_mqtt.value.password, "one") == 0);
+
+    /* The saved password does not go to another server or user. */
+    gateway_mqtt_settings_t other = in;
+    strcpy(other.host, "192.168.1.11");
+    assert(config_service_set_mqtt_settings(&other, true) == GATEWAY_STATUS_INVALID_STATE);
+    other = in;
+    other.port = 1884;
+    assert(config_service_set_mqtt_settings(&other, true) == GATEWAY_STATUS_INVALID_STATE);
+    other = in;
+    strcpy(other.username, "someone");
+    assert(config_service_set_mqtt_settings(&other, true) == GATEWAY_STATUS_INVALID_STATE);
+    assert(strcmp(g_mqtt.value.host, "192.168.1.10") == 0 && strcmp(g_mqtt.value.username, "gw") == 0);
+    strcpy(other.password, "two");
+    assert(config_service_set_mqtt_settings(&other, false) == GATEWAY_STATUS_OK);
+    assert(strcmp(g_mqtt.value.password, "two") == 0);
+
+    /* Without a user name there is no password either. */
+    other.username[0] = '\0';
+    strcpy(other.host, "broker.lan");
+    assert(config_service_set_mqtt_settings(&other, true) == GATEWAY_STATUS_OK);
+    assert(g_mqtt.value.password[0] == '\0');
+
+    other = in;
+    other.enabled = true;
+    other.host[0] = '\0';
+    assert(config_service_set_mqtt_settings(&other, false) == GATEWAY_STATUS_INVALID_ARG);
+    other.enabled = false;
+    assert(config_service_set_mqtt_settings(&other, false) == GATEWAY_STATUS_OK);
+    assert(g_mqtt.value.username[0] == '\0' && g_mqtt.value.password[0] == '\0');
+    other = in;
+    other.port = 0;
+    assert(config_service_set_mqtt_settings(&other, false) == GATEWAY_STATUS_INVALID_ARG);
+    other = in;
+    strcpy(other.host, "mqtt://host");
+    assert(config_service_set_mqtt_settings(&other, false) == GATEWAY_STATUS_INVALID_ARG);
+
+    g_mqtt.ret = ESP_FAIL;
+    assert(config_service_get_mqtt_settings(&out) != GATEWAY_STATUS_OK && !out.enabled);
+    assert(config_service_set_mqtt_settings(&in, true) != GATEWAY_STATUS_OK);
+    g_mqtt.ret = ESP_OK;
+}
+
 static void test_active_ap_password(void)
 {
     char out[64];
@@ -367,6 +457,7 @@ int main(void)
 {
     test_active_ap_password();
     test_led_brightness();
+    test_mqtt_settings();
     printf("Running host tests: core_config_service_host_test\n");
     test_validate_wifi_credentials_rules();
     test_wifi_credentials_of_maximum_length();

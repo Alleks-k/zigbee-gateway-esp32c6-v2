@@ -51,7 +51,11 @@ static void test_order(void)
     in.zigbee_waited_ms = 1000000;
     in.joined_ago_ms = -1;
     assert(gateway_led_pick(&in) == GATEWAY_LED_OFFLINE);
+    in.mqtt_failed = true;
+    assert(gateway_led_pick(&in) == GATEWAY_LED_OFFLINE);
     in.wifi_connected = true;
+    assert(gateway_led_pick(&in) == GATEWAY_LED_MQTT_FAILED);
+    in.mqtt_failed = false;
     assert(gateway_led_pick(&in) == GATEWAY_LED_WORKING);
 }
 

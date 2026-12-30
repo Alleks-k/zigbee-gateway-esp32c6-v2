@@ -65,6 +65,66 @@ gateway_status_t config_service_set_led_brightness(gateway_led_brightness_t brig
     return status;
 }
 
+static bool is_mqtt_host(const char *host)
+{
+    return host[strspn(host, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-_")] == '\0';
+}
+
+static bool mqtt_settings_valid(const gateway_mqtt_settings_t *settings)
+{
+    return memchr(settings->host, '\0', sizeof(settings->host)) &&
+           memchr(settings->username, '\0', sizeof(settings->username)) &&
+           memchr(settings->password, '\0', sizeof(settings->password)) && is_mqtt_host(settings->host) &&
+           settings->port != 0 && (settings->host[0] != '\0' || !settings->enabled);
+}
+
+gateway_status_t config_service_get_mqtt_settings(gateway_mqtt_settings_t *out)
+{
+    if (!out) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    bool found = false;
+    gateway_status_t status = gateway_persistence_config_load_mqtt_settings(out, &found);
+    if (status != GATEWAY_STATUS_OK || !found || !mqtt_settings_valid(out)) {
+        memset(out, 0, sizeof(*out));
+        out->port = GATEWAY_MQTT_DEFAULT_PORT;
+    }
+    return status;
+}
+
+gateway_status_t config_service_set_mqtt_settings(const gateway_mqtt_settings_t *settings, bool keep_password)
+{
+    if (!settings) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    gateway_mqtt_settings_t next = *settings;
+    if (keep_password) {
+        next.password[0] = '\0';
+    }
+    if (!mqtt_settings_valid(&next)) {
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    if (next.host[0] == '\0') {
+        next.username[0] = '\0';
+    }
+    if (next.username[0] == '\0') {
+        next.password[0] = '\0';
+    } else if (keep_password) {
+        gateway_mqtt_settings_t saved;
+        gateway_status_t status = config_service_get_mqtt_settings(&saved);
+        if (status != GATEWAY_STATUS_OK) {
+            return status;
+        }
+        bool same_login = strcmp(next.host, saved.host) == 0 && next.port == saved.port &&
+                          strcmp(next.username, saved.username) == 0;
+        if (saved.password[0] != '\0' && !same_login) {
+            return GATEWAY_STATUS_INVALID_STATE;
+        }
+        memcpy(next.password, saved.password, sizeof(next.password));
+    }
+    return gateway_persistence_config_save_mqtt_settings(&next);
+}
+
 gateway_status_t config_service_init_or_migrate(void)
 {
     gateway_status_t status = gateway_persistence_schema_init();
@@ -233,8 +293,12 @@ gateway_status_t config_service_factory_reset(void)
     gateway_status_t zb_fct_status = gateway_persistence_partitions_erase_zigbee_factory();
     gateway_status_t wifi_status = gateway_persistence_config_clear_wifi_credentials();
     gateway_status_t web_auth_status = gateway_persistence_config_clear_web_auth();
+    gateway_status_t mqtt_status = gateway_persistence_config_clear_mqtt_settings();
     if (wifi_status == GATEWAY_STATUS_OK) {
         wifi_status = web_auth_status;
+    }
+    if (wifi_status == GATEWAY_STATUS_OK) {
+        wifi_status = mqtt_status;
     }
     gateway_status_t devices_status = gateway_persistence_devices_clear();
 

@@ -85,6 +85,9 @@
     const lqiPayload = { status: 'ok', data: { neighbors: [], source: 'unknown', updated_ms: 1 } };
 
     const led = { brightness: 'dim', refuse: false };
+    const mqtt = { enabled: false, host: '', port: 1883, username: '', has_password: false, state: 'off' };
+    const mqttSaves = [];
+    let mqttRefuse = '';
     const firmware = { version: 'v1 (0abcdef0)', on_trial: false, returned: false, returned_from_version: '' };
     const auth = { configured: false, authenticated: false, password: '', rejectNext: false };
     function authRoute(action, options, jsonResponse) {
@@ -144,6 +147,16 @@
                 led.brightness = JSON.parse(options.body).brightness;
             }
             return jsonResponse({ status: 'ok', data: { brightness: led.brightness } });
+        }
+        if (path.endsWith('/api/v1/settings/mqtt')) {
+            if (method === 'GET') return jsonResponse({ status: 'ok', data: { ...mqtt } });
+            const body = JSON.parse(options.body);
+            mqttSaves.push(body);
+            if (mqttRefuse) return jsonResponse({ status: 'error', error: { code: mqttRefuse, message: 'x' } }, 409);
+            const { password, ...rest } = body;
+            Object.assign(mqtt, rest, { state: body.enabled ? 'connecting' : 'off' });
+            if (password) mqtt.has_password = true;
+            return jsonResponse({ status: 'ok', data: { message: 'Saved' } });
         }
         if (path.endsWith('/api/v1/settings/ap') && method === 'GET') {
             return jsonResponse({ status: 'ok', data: { password: 'abcd-<b>-6789' } });
@@ -254,6 +267,53 @@
         chooseLed('bright');
         await waitFor(() => !ledSelect.disabled, 2000, 'LED brightness refused');
         addResult(led.brightness === 'off' && ledSelect.value === 'off', 'a refused LED brightness is not shown as set');
+
+        const mqttText = () => byId('mqttState').textContent;
+        const typeMqtt = (id, value) => {
+            byId(id).value = value;
+            byId(id).dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        const submitMqtt = async () => {
+            const count = mqttSaves.length;
+            byId('mqttForm').requestSubmit();
+            await waitFor(() => mqttSaves.length > count && !byId('mqttSaveBtn').disabled, 2000, 'MQTT saved');
+            return mqttSaves[mqttSaves.length - 1];
+        };
+        addResult(mqttText() === 'Вимкнено.' && byId('mqttPort').value === '1883' && !byId('mqttSaveBtn').disabled,
+            'MQTT is turned off at first');
+        byId('mqttEnabled').checked = true;
+        byId('mqttForm').requestSubmit();
+        addResult(mqttSaves.length === 0, 'MQTT needs the address of the broker');
+        typeMqtt('mqttHost', ' 192.168.1.10 ');
+        typeMqtt('mqttUser', 'gateway');
+        typeMqtt('mqttPassword', 'secret "1"');
+        await window.fetchMqtt();
+        addResult(byId('mqttHost').value === ' 192.168.1.10 ' && byId('mqttPassword').value === 'secret "1"',
+            'a refresh does not overwrite MQTT settings that are being edited');
+        let sentMqtt = await submitMqtt();
+        addResult(sentMqtt.enabled === true && sentMqtt.host === '192.168.1.10' && sentMqtt.port === 1883 &&
+            sentMqtt.username === 'gateway' && sentMqtt.password === 'secret "1"', 'MQTT settings are sent to the gateway');
+        addResult(mqttText().startsWith('Підключення') && byId('mqttPassword').value === '' &&
+            byId('mqttPassword').placeholder.startsWith('Збережено'), 'the saved MQTT password is not shown');
+        mqtt.state = 'connected';
+        await waitFor(() => mqttText() === 'Підключено до брокера.', 4000, 'MQTT connected');
+        addResult(true, 'the MQTT connection appears without a reload');
+        mqtt.state = 'bad_login';
+        await window.fetchMqtt();
+        addResult(mqttText().includes('логін або пароль'), 'a refused MQTT password is explained');
+        sentMqtt = await submitMqtt();
+        addResult(!('password' in sentMqtt), 'an empty field keeps the saved MQTT password');
+        mqttRefuse = 'password_needed';
+        typeMqtt('mqttHost', '192.168.1.11');
+        await submitMqtt();
+        addResult(byId('toast').textContent.includes('введіть пароль ще раз') && byId('mqttHost').value === '192.168.1.11',
+            'another broker needs the MQTT password again');
+        mqttRefuse = '';
+        typeMqtt('mqttPassword', 'other');
+        await submitMqtt();
+        mqtt.state = 'off';
+        await window.fetchMqtt();
+        addResult(mqttText().includes('після запуску Zigbee'), 'MQTT that has not started yet is explained');
 
         const firmwareState = () => byId('firmwareState').textContent;
         addResult(byId('firmwareVersion').textContent === 'Версія: v1 (0abcdef0)', 'running firmware version is shown');

@@ -25,6 +25,7 @@ static const led_look_t s_looks[] = {
     [GATEWAY_LED_NETWORK_OPEN] = {{0, 0, 255}, BLINK_MS},
     [GATEWAY_LED_STARTING] = {{130, 130, 130}, BLINK_MS},
     [GATEWAY_LED_OFFLINE] = {{255, 80, 0}, 0},
+    [GATEWAY_LED_MQTT_FAILED] = {{255, 80, 0}, BLINK_MS},
     /* Shown day and night, so weaker than the rest. */
     [GATEWAY_LED_WORKING] = {{0, 130, 0}, 0},
 };
@@ -59,7 +60,10 @@ gateway_led_signal_t gateway_led_pick(const gateway_led_inputs_t *in)
     if (!in->zigbee_up) {
         return GATEWAY_LED_STARTING;
     }
-    return in->wifi_connected ? GATEWAY_LED_WORKING : GATEWAY_LED_OFFLINE;
+    if (!in->wifi_connected) {
+        return GATEWAY_LED_OFFLINE;
+    }
+    return in->mqtt_failed ? GATEWAY_LED_MQTT_FAILED : GATEWAY_LED_WORKING;
 }
 
 static uint8_t scale(uint8_t value, uint32_t level)

@@ -1,0 +1,13 @@
+idf_component_register(
+    SRCS
+        "src/gateway_mqtt.c"
+        "src/gateway_mqtt_rules.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        gateway_shared_config
+    PRIV_REQUIRES
+        gateway_core
+        esp_hw_support
+        mqtt
+)

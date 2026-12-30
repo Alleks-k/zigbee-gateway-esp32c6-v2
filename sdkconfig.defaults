@@ -48,5 +48,8 @@ CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 CONFIG_ESP_TIMER_TASK_STACK_SIZE=4608
 # A new firmware runs once on trial; a reset before it is confirmed starts the previous one.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
-# The web server may take 10; the check of a new firmware needs one more to reach the page.
-CONFIG_LWIP_MAX_SOCKETS=12
+# The web server may take 10, MQTT one; the check of a new firmware needs one more to reach the page.
+CONFIG_LWIP_MAX_SOCKETS=14
+# The broker is in the home network and is reached over plain TCP.
+CONFIG_MQTT_TRANSPORT_SSL=n
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n

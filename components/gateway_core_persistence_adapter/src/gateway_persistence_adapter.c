@@ -79,6 +79,21 @@ gateway_status_t gateway_persistence_config_save_led_brightness(uint8_t value)
     return gateway_status_from_esp_err(config_repository_save_led_brightness(value));
 }
 
+gateway_status_t gateway_persistence_config_load_mqtt_settings(gateway_mqtt_settings_t *out, bool *found)
+{
+    return gateway_status_from_esp_err(config_repository_load_mqtt_settings(out, found));
+}
+
+gateway_status_t gateway_persistence_config_save_mqtt_settings(const gateway_mqtt_settings_t *settings)
+{
+    return gateway_status_from_esp_err(config_repository_save_mqtt_settings(settings));
+}
+
+gateway_status_t gateway_persistence_config_clear_mqtt_settings(void)
+{
+    return gateway_status_from_esp_err(config_repository_clear_mqtt_settings());
+}
+
 gateway_status_t gateway_persistence_devices_load(gateway_device_record_t *devices, size_t max_devices,
                                                   int *device_count, bool *loaded)
 {

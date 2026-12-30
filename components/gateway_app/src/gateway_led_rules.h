@@ -22,6 +22,7 @@ typedef enum {
     GATEWAY_LED_NETWORK_OPEN,
     GATEWAY_LED_STARTING,
     GATEWAY_LED_OFFLINE,
+    GATEWAY_LED_MQTT_FAILED,
     GATEWAY_LED_WORKING,
 } gateway_led_signal_t;
 
@@ -35,6 +36,7 @@ typedef struct {
     int64_t zigbee_waited_ms; /* since Zigbee was started; 0 if it was not */
     int64_t joined_ago_ms;    /* since a device joined; negative if none has */
     bool wifi_connected;
+    bool mqtt_failed; /* turned on, but there is no connection to the broker */
 } gateway_led_inputs_t;
 
 typedef struct {

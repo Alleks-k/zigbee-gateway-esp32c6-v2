@@ -148,6 +148,28 @@ esp_err_t config_repository_save_ap_password(const char *password)
     return ESP_OK;
 }
 
+static int g_clear_mqtt_calls;
+static esp_err_t g_clear_mqtt_ret = ESP_OK;
+
+esp_err_t config_repository_load_mqtt_settings(gateway_mqtt_settings_t *out, bool *found)
+{
+    (void)out;
+    *found = false;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_save_mqtt_settings(const gateway_mqtt_settings_t *settings)
+{
+    (void)settings;
+    return ESP_OK;
+}
+
+esp_err_t config_repository_clear_mqtt_settings(void)
+{
+    g_clear_mqtt_calls++;
+    return g_clear_mqtt_ret;
+}
+
 esp_err_t device_repository_clear(void)
 {
     return g_stub.clear_devices_ret;
@@ -217,6 +239,18 @@ static void test_factory_reset_clears_web_password(void)
     assert_last_report(GATEWAY_STATUS_FAIL, GATEWAY_STATUS_OK, GATEWAY_STATUS_OK, GATEWAY_STATUS_OK);
 }
 
+static void test_factory_reset_clears_mqtt(void)
+{
+    reset_stub();
+    g_clear_mqtt_calls = 0;
+    assert(config_service_factory_reset() == GATEWAY_STATUS_OK);
+    assert(g_clear_mqtt_calls == 1);
+    g_clear_mqtt_ret = ESP_FAIL;
+    assert(config_service_factory_reset() == GATEWAY_STATUS_FAIL);
+    assert_last_report(GATEWAY_STATUS_FAIL, GATEWAY_STATUS_OK, GATEWAY_STATUS_OK, GATEWAY_STATUS_OK);
+    g_clear_mqtt_ret = ESP_OK;
+}
+
 static void test_factory_reset_persists_full_failure_report(void)
 {
     reset_stub();
@@ -248,6 +282,7 @@ int main(void)
     test_initial_report_is_invalid_state();
     test_factory_reset_error_priority();
     test_factory_reset_clears_web_password();
+    test_factory_reset_clears_mqtt();
     test_factory_reset_persists_full_failure_report();
     test_factory_reset_tolerates_missing_zigbee_partitions();
     printf("Host tests passed: factory_reset_policy_host_test\n");

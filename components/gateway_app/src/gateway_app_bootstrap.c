@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "gateway_app_runtime.h"
 #include "gateway_events.h"
+#include "gateway_mqtt.h"
 #include "gateway_persistence_adapter.h"
 #include "gateway_status_esp.h"
 #include "gateway_update_check.h"
@@ -162,4 +163,9 @@ void gateway_app_start(void)
 
     ESP_ERROR_CHECK(gateway_zigbee_runtime_start(s_runtime_handles.zigbee_runtime));
     gateway_status_led_expect_zigbee();
+
+    esp_err_t mqtt_ret = gateway_mqtt_start();
+    if (mqtt_ret != ESP_OK) {
+        ESP_LOGE(TAG, "MQTT is unavailable: %s", esp_err_to_name(mqtt_ret));
+    }
 }

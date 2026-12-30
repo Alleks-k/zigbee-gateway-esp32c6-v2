@@ -297,3 +297,66 @@ esp_err_t api_led_save_handler(httpd_req_t *req)
     }
     return http_error_send_esp(req, ESP_ERR_INVALID_ARG, "Brightness must be off, dim or bright");
 }
+
+static const char *mqtt_state_name(gateway_mqtt_state_t state)
+{
+    switch (state) {
+    case GATEWAY_MQTT_CONNECTING:
+        return "connecting";
+    case GATEWAY_MQTT_CONNECTED:
+        return "connected";
+    case GATEWAY_MQTT_UNREACHABLE:
+        return "unreachable";
+    case GATEWAY_MQTT_BAD_LOGIN:
+        return "bad_login";
+    case GATEWAY_MQTT_REFUSED:
+        return "refused";
+    case GATEWAY_MQTT_OFF:
+    default:
+        return "off";
+    }
+}
+
+esp_err_t api_mqtt_settings_handler(httpd_req_t *req)
+{
+    gateway_mqtt_settings_t settings;
+    esp_err_t err = gateway_mqtt_facade_get_settings(&settings);
+    if (err != ESP_OK) {
+        return http_error_send_esp(req, err, "MQTT settings are not available");
+    }
+
+    /* Only whether there is a password, never the password itself. */
+    cJSON *root = cJSON_CreateObject();
+    char *json = root && cJSON_AddBoolToObject(root, "enabled", settings.enabled) &&
+                         cJSON_AddStringToObject(root, "host", settings.host) &&
+                         cJSON_AddNumberToObject(root, "port", settings.port) &&
+                         cJSON_AddStringToObject(root, "username", settings.username) &&
+                         cJSON_AddBoolToObject(root, "has_password", settings.password[0] != '\0') &&
+                         cJSON_AddStringToObject(root, "state", mqtt_state_name(gateway_mqtt_facade_get_state()))
+                     ? cJSON_PrintUnformatted(root)
+                     : NULL;
+    cJSON_Delete(root);
+    if (!json) {
+        return http_error_send_esp(req, ESP_ERR_NO_MEM, "Out of memory");
+    }
+    err = http_success_send_data_json(req, json);
+    cJSON_free(json);
+    return err;
+}
+
+esp_err_t api_mqtt_save_handler(httpd_req_t *req)
+{
+    api_mqtt_save_request_t in;
+    if (api_parse_mqtt_save_request(req, &in) != ESP_OK) {
+        return http_error_send_esp(req, ESP_ERR_INVALID_ARG, "Invalid MQTT settings");
+    }
+
+    esp_err_t err = gateway_mqtt_facade_set_settings(&in.settings, in.keep_password);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return http_error_send(req, 409, "password_needed", "Enter the password again for another address or user name");
+    }
+    if (err != ESP_OK) {
+        return http_error_send_esp(req, err, "Failed to save MQTT settings");
+    }
+    return http_success_send(req, "Saved");
+}

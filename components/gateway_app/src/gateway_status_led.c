@@ -9,6 +9,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gateway_led_rules.h"
+#include "gateway_mqtt.h"
+#include "gateway_mqtt_rules.h"
 #include "gateway_update_check.h"
 #include "gateway_zigbee_runtime.h"
 
@@ -97,6 +99,7 @@ static void status_led_task(void *arg)
             .zigbee_waited_ms = zigbee_started_ms < 0 ? 0 : now_ms - zigbee_started_ms,
             .joined_ago_ms = joined_ms < 0 ? -1 : now_ms - joined_ms,
             .wifi_connected = wifi.sta_connected,
+            .mqtt_failed = gateway_mqtt_failed(gateway_mqtt_get_state()),
         };
         gateway_led_signal_t signal = gateway_led_pick(&inputs);
         if (signal != shown) {

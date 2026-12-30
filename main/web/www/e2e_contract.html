@@ -66,6 +66,11 @@
         </form>
     </div>
     <select id="ledBrightness" disabled><option value="off"></option><option value="dim"></option><option value="bright"></option></select>
+    <p id="mqttState"></p>
+    <form id="mqttForm" novalidate>
+        <input type="checkbox" id="mqttEnabled"><input type="text" id="mqttHost"><input type="number" id="mqttPort">
+        <input type="text" id="mqttUser"><input type="password" id="mqttPassword"><button id="mqttSaveBtn" type="submit" disabled></button>
+    </form>
     <p id="apPassword"></p><button id="showApPasswordBtn" type="button"></button>
     <div>
         <p id="firmwareVersion"></p><p id="firmwareState"></p><input type="file" id="firmwareFile">

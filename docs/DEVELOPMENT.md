@@ -93,12 +93,13 @@ Self-test build overlay конфігурації: `sdkconfig.selftest`.
 | `GET /api/v1/wifi/scan`, `POST /api/v1/settings/wifi` | знайти мережі, зберегти мережу |
 | `GET /api/v1/settings/ap` | пароль точки доступу |
 | `GET /api/v1/settings/led`, `POST /api/v1/settings/led` | яскравість світлодіода: `{"brightness": "dim"}`; `off`, `dim` або `bright` |
+| `GET /api/v1/settings/mqtt`, `POST /api/v1/settings/mqtt` | MQTT: `{"enabled": true, "host": "192.168.1.10", "port": 1883, "username": "gw", "password": "…"}`. У відповіді замість пароля `has_password`, а також `state`: `off`, `connecting`, `connected`, `unreachable`, `bad_login`, `refused`. Запит без `password` залишає збережений; якщо змінено адресу, порт або логін, відповідь `409 password_needed` |
 | `POST /api/v1/reboot`, `POST /api/v1/factory_reset` | перезапуск, скидання; `details` скидання: `wifi`, `devices`, `zigbee_storage`, `zigbee_fct` |
 | `POST /api/v1/jobs`, `GET /api/v1/jobs/<id>` | довгі операції у фоні |
 | `GET /api/v1/firmware`, `POST /api/v1/firmware` | версія і стан перевірки; нова прошивка як тіло запиту (`application/octet-stream`) |
 | `/api/v1/auth/*` | `status`, `setup`, `login`, `password`, `logout` |
 
-Старі адреси `/api/*` без `v1` залишено для сумісності; для `firmware`, `settings/led` і `auth` їх немає.
+Старі адреси `/api/*` без `v1` залишено для сумісності; для `firmware`, `settings/led`, `settings/mqtt` і `auth` їх немає.
 
 ## Структура проєкту
 
@@ -109,6 +110,7 @@ Self-test build overlay конфігурації: `sdkconfig.selftest`.
 - `components/gateway_core_state/` — runtime state store (network/wifi/lqi cache).
 - `components/gateway_core_storage/` — persistence layer (NVS KV/repositories/schema/partitions).
 - `components/gateway_core_zigbee|gateway_core_wifi|gateway_core_system|gateway_core_jobs|gateway_core_events/` — доменні та platform adapters.
+- `components/gateway_mqtt/` — з'єднання з MQTT-брокером.
 - `components/gateway_net/` — підключення до Wi-Fi, точка доступу та мережеві налаштування.
 - `components/gateway_web/` — web facade (routes + composition API/WS/static).
 - `components/gateway_web_api|gateway_web_ws|gateway_web_static/` — API handlers/use-cases, WebSocket, static serving.

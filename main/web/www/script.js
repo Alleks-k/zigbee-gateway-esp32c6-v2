@@ -71,6 +71,7 @@ function startApp() {
         fetchHealth();
         fetchFirmwareInfo();
         fetchLedBrightness();
+        fetchMqtt();
         wsRetryAttempt = 0;
         if (!wsConnected && !wsReconnectTimer) initWebSocket();
         return;
@@ -82,6 +83,7 @@ function startApp() {
     fetchHealth();
     fetchFirmwareInfo();
     fetchLedBrightness();
+    fetchMqtt();
     
     // Ініціалізуємо WebSocket
     initWebSocket();
@@ -105,7 +107,10 @@ function startApp() {
     // WS is primary; periodic status refresh is a safety fallback.
     // The gateway answers nothing else while it receives a new firmware.
     setInterval(() => {
-        if (!signedOut && !firmwareUpdating) fetchStatus();
+        if (!signedOut && !firmwareUpdating) {
+            fetchStatus();
+            fetchMqtt();
+        }
     }, 10000);
     setInterval(() => {
         updateLqiMeta(currentLqiMeta);
@@ -289,6 +294,85 @@ async function saveLedBrightness() {
     }
 }
 
+const MQTT_STATE_TEXT = {
+    connecting: 'Підключення до брокера…',
+    connected: 'Підключено до брокера.',
+    unreachable: 'Немає зв\'язку з брокером. Перевірте адресу й порт. Шлюз пробує знову кожні 10 секунд.',
+    bad_login: 'Брокер не прийняв логін або пароль.',
+    refused: 'Брокер відмовив у підключенні.'
+};
+let mqttEdited = false;
+let mqttRequest = 0;
+let mqttTimer = null;
+
+function showMqtt(data) {
+    let text = MQTT_STATE_TEXT[data.state] || 'Вимкнено.';
+    if (data.enabled && data.state === 'off') text = 'Підключення почнеться після запуску Zigbee.';
+    updateElementText('mqttState', text);
+    if (mqttEdited) return;
+    document.getElementById('mqttEnabled').checked = data.enabled;
+    document.getElementById('mqttHost').value = data.host;
+    document.getElementById('mqttPort').value = data.port;
+    document.getElementById('mqttUser').value = data.username;
+    const password = document.getElementById('mqttPassword');
+    password.value = '';
+    password.placeholder = data.has_password ? 'Збережено. Заповніть, лише щоб змінити' : '';
+    document.getElementById('mqttSaveBtn').disabled = false;
+}
+
+/** Оновлює стан; поля заповнює, лише якщо їх не почали змінювати. */
+async function fetchMqtt() {
+    clearTimeout(mqttTimer);
+    const request = ++mqttRequest;
+    try {
+        const resp = await requestJson(apiUrl('/settings/mqtt'));
+        // Відповідь на старіший запит повернула б попередні налаштування.
+        if (request !== mqttRequest) return;
+        showMqtt(resp.data);
+        if (resp.data.state === 'connecting') {
+            mqttTimer = setTimeout(() => { if (!signedOut) fetchMqtt(); }, 1500);
+        }
+    } catch (err) {
+        console.error('MQTT settings error:', err);
+    }
+}
+
+async function saveMqtt() {
+    const field = (id) => document.getElementById(id);
+    const settings = {
+        enabled: field('mqttEnabled').checked,
+        host: field('mqttHost').value.trim(),
+        port: Number(field('mqttPort').value),
+        username: field('mqttUser').value
+    };
+    if (settings.enabled && !settings.host) {
+        showToast('Введіть адресу брокера.');
+        return;
+    }
+    // Порожнє поле означає «залишити збережений пароль».
+    if (field('mqttPassword').value) settings.password = field('mqttPassword').value;
+
+    mqttRequest++;
+    setButtonBusy('mqttSaveBtn', true);
+    try {
+        await requestJson(apiUrl('/settings/mqtt'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(settings)
+        });
+        mqttEdited = false;
+        showToast('Збережено.');
+        await fetchMqtt();
+    } catch (err) {
+        console.error('MQTT settings error:', err);
+        showToast(err.code === 'password_needed'
+            ? 'Адресу або логін змінено: введіть пароль ще раз.'
+            : 'Не вдалося зберегти. Перевірте адресу, порт і логін.');
+    } finally {
+        setButtonBusy('mqttSaveBtn', false);
+    }
+}
+
 async function logout() {
     updateElementText('apPassword', '');
     try {
@@ -314,6 +398,9 @@ function bindAuthForms() {
     bind('firmwareBtn', 'click', chooseFirmware);
     bind('showApPasswordBtn', 'click', showApPassword);
     bind('ledBrightness', 'change', saveLedBrightness);
+    bind('mqttForm', 'submit', saveMqtt);
+    const mqttForm = document.getElementById('mqttForm');
+    if (mqttForm) mqttForm.addEventListener('input', () => { mqttEdited = true; });
 }
 
 async function requestJson(url, options = {}) {

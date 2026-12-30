@@ -11,6 +11,7 @@ static const char *NVS_NAMESPACE = "storage";
 static const char *KEY_WEB_AUTH = "web_auth";
 static const char *KEY_AP_PASSWORD = "ap_pass";
 static const char *KEY_LED_BRIGHTNESS = "led_level";
+static const char *KEY_MQTT = "mqtt";
 static SemaphoreHandle_t s_config_mutex = NULL;
 
 static esp_err_t config_lock(void)
@@ -219,7 +220,7 @@ esp_err_t config_repository_save_led_brightness(uint8_t value)
     return save_blob(KEY_LED_BRIGHTNESS, &value, sizeof(value));
 }
 
-esp_err_t config_repository_clear_web_auth(void)
+static esp_err_t erase_blob(const char *key)
 {
     esp_err_t err = config_lock();
     if (err != ESP_OK) {
@@ -229,7 +230,7 @@ esp_err_t config_repository_clear_web_auth(void)
     storage_kv_handle_t handle = NULL;
     err = storage_kv_open_readwrite(NVS_NAMESPACE, &handle);
     if (err == ESP_OK) {
-        err = storage_kv_erase_key(handle, KEY_WEB_AUTH, NULL);
+        err = storage_kv_erase_key(handle, key, NULL);
         if (err == ESP_OK) {
             err = storage_kv_commit(handle);
         }
@@ -238,4 +239,29 @@ esp_err_t config_repository_clear_web_auth(void)
 
     config_unlock();
     return err;
+}
+
+esp_err_t config_repository_clear_web_auth(void)
+{
+    return erase_blob(KEY_WEB_AUTH);
+}
+
+esp_err_t config_repository_load_mqtt_settings(gateway_mqtt_settings_t *out, bool *found)
+{
+    size_t len = 0;
+    esp_err_t err = load_blob(KEY_MQTT, out, sizeof(*out), &len, found);
+    if (err == ESP_OK && *found && len != sizeof(*out)) {
+        *found = false;
+    }
+    return err;
+}
+
+esp_err_t config_repository_save_mqtt_settings(const gateway_mqtt_settings_t *settings)
+{
+    return save_blob(KEY_MQTT, settings, sizeof(*settings));
+}
+
+esp_err_t config_repository_clear_mqtt_settings(void)
+{
+    return erase_blob(KEY_MQTT);
 }

@@ -32,6 +32,13 @@ gateway_status_t config_service_get_active_ap_password(char *out, size_t out_siz
 gateway_led_brightness_t config_service_get_led_brightness(void);
 /* Applies at once and is saved. After an error the old value stays. */
 gateway_status_t config_service_set_led_brightness(gateway_led_brightness_t brightness);
-/* Clears Wi-Fi, the web password, devices and Zigbee data. A web password error is reported as wifi_err. */
+/* Without a usable record: turned off, default port, the rest empty. The password is included. */
+gateway_status_t config_service_get_mqtt_settings(gateway_mqtt_settings_t *out);
+/*
+ * keep_password: settings->password is not looked at and the saved one stays. INVALID_STATE if the address or the
+ * user name changes as well: the saved password must not go to another server.
+ */
+gateway_status_t config_service_set_mqtt_settings(const gateway_mqtt_settings_t *settings, bool keep_password);
+/* Clears Wi-Fi, the web password, MQTT, devices and Zigbee data. Web password and MQTT errors are reported as wifi_err. */
 gateway_status_t config_service_factory_reset(void);
 gateway_status_t config_service_get_last_factory_reset_report(config_service_factory_reset_report_t *out_report);

@@ -262,4 +262,13 @@ cc -std=c11 -Wall -Wextra -Werror \
 
 "${BUILD_DIR}/firmware_update_host_test"
 
+cc -std=c11 -Wall -Wextra -Werror \
+    -I"${ROOT_DIR}/components/gateway_mqtt/include" \
+    -I"${ROOT_DIR}/components/gateway_shared_config/include" \
+    "${ROOT_DIR}/tests/host/mqtt_rules_host_test.c" \
+    "${ROOT_DIR}/components/gateway_mqtt/src/gateway_mqtt_rules.c" \
+    -o "${BUILD_DIR}/mqtt_rules_host_test"
+
+"${BUILD_DIR}/mqtt_rules_host_test"
+
 echo "All host tests passed."

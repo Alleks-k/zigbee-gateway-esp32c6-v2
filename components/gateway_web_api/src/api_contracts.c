@@ -89,6 +89,30 @@ static esp_err_t parse_wifi_save_root(cJSON *root, api_wifi_save_request_t *out)
     return ESP_OK;
 }
 
+static bool copy_string(const cJSON *item, char *out, size_t out_size)
+{
+    return cJSON_IsString(item) && strlcpy(out, item->valuestring, out_size) < out_size;
+}
+
+static esp_err_t parse_mqtt_save_root(const cJSON *root, api_mqtt_save_request_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    const cJSON *enabled = cJSON_GetObjectItem(root, "enabled");
+    const cJSON *port = cJSON_GetObjectItem(root, "port");
+    const cJSON *password = cJSON_GetObjectItem(root, "password");
+    if (!cJSON_IsBool(enabled) || !cJSON_IsNumber(port) || port->valuedouble != port->valueint || port->valueint < 1 ||
+        port->valueint > UINT16_MAX ||
+        !copy_string(cJSON_GetObjectItem(root, "host"), out->settings.host, sizeof(out->settings.host)) ||
+        !copy_string(cJSON_GetObjectItem(root, "username"), out->settings.username, sizeof(out->settings.username)) ||
+        (password && !copy_string(password, out->settings.password, sizeof(out->settings.password)))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    out->settings.enabled = cJSON_IsTrue(enabled);
+    out->settings.port = (uint16_t)port->valueint;
+    out->keep_password = !password;
+    return ESP_OK;
+}
+
 static bool valid_job_type(const char *type)
 {
     return type &&
@@ -255,6 +279,25 @@ esp_err_t api_parse_led_save_request(httpd_req_t *req, api_led_save_request_t *o
     return err;
 }
 
+esp_err_t api_parse_mqtt_save_request(httpd_req_t *req, api_mqtt_save_request_t *out)
+{
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    /* Room for quotes and backslashes in the name and password, which JSON doubles. */
+    char buf[640];
+    cJSON *root = NULL;
+    esp_err_t err = parse_json_body(req, &root, buf, sizeof(buf));
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = parse_mqtt_save_root(root, out);
+    cJSON_Delete(root);
+    return err;
+}
+
 esp_err_t api_parse_job_submit_request(httpd_req_t *req, api_job_submit_request_t *out)
 {
     if (!out) {
@@ -329,6 +372,21 @@ esp_err_t api_parse_wifi_save_json(const char *json, api_wifi_save_request_t *ou
         return err;
     }
     err = parse_wifi_save_root(root, out);
+    cJSON_Delete(root);
+    return err;
+}
+
+esp_err_t api_parse_mqtt_save_json(const char *json, api_mqtt_save_request_t *out)
+{
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cJSON *root = NULL;
+    esp_err_t err = parse_json_string(json, &root);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = parse_mqtt_save_root(root, out);
     cJSON_Delete(root);
     return err;
 }

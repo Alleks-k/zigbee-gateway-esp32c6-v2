@@ -586,6 +586,7 @@
 
         controlBodies.length = 0;
         window.fetch = async (url, options = {}) => {
+            if (!/\/control$/.test(String(url))) return beforeControlFetch(url, options);
             controlBodies.push(options.body);
             return new Response(JSON.stringify({ status: 'ok' }), { status: 200 });
         };
@@ -598,8 +599,22 @@
         window.dispatchEvent(new PointerEvent('pointerup'));
         slider().dispatchEvent(new Event('change'));
         await waitFor(() => slider() !== held, 2000, 'list after the slider is released');
-        addResult(kept && slider().value === '79' && controlBodies.join() === '{"addr":4098,"level":76}',
+        addResult(kept && slider().value === '30' && controlBodies.join() === '{"addr":4098,"level":76}',
             'a device list does not take the slider away, the brightness is sent once');
+        lampB(76); // the lamp has reported it
+        lampB(200);
+        addResult(slider().value === '79', 'an old brightness is ignored only until the lamp reports the new one');
+
+        controlBodies.length = 0;
+        const scrolled = slider();
+        scrolled.dispatchEvent(new PointerEvent('pointerdown'));
+        move(90);
+        window.dispatchEvent(new PointerEvent('pointercancel'));
+        scrolled.value = 90;
+        scrolled.dispatchEvent(new Event('change'));
+        await sleep(150);
+        addResult(controlBodies.length === 0 && slider().value === '79' && slider().nextSibling.textContent === '79%',
+            'scrolling the page over the slider does not change the brightness');
         slider().focus();
         lampB(127);
         addResult(document.activeElement === slider() && slider().value === '50', 'the slider keeps the keyboard focus');

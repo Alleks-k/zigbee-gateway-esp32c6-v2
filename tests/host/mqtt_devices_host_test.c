@@ -225,6 +225,37 @@ static void test_brightness_commands(void)
     }
 }
 
+static void test_on_after_a_brightness(void)
+{
+    const int64_t s = 1000000;
+    const gateway_ieee_addr_t a = {1}, b = {2};
+    gateway_mqtt_level_times_t times = {0};
+    assert(gateway_mqtt_switch_needed(&times, a, true, s));
+    /* As Home Assistant does for two lamps. */
+    gateway_mqtt_level_sent(&times, b, 2 * s);
+    gateway_mqtt_level_sent(&times, a, 2 * s);
+    assert(!gateway_mqtt_switch_needed(&times, b, true, 2 * s + 1000));
+    assert(!gateway_mqtt_switch_needed(&times, a, true, 2 * s + 1000));
+    assert(gateway_mqtt_switch_needed(&times, a, true, 2 * s + 2000));
+
+    gateway_mqtt_level_sent(&times, a, 3 * s);
+    assert(gateway_mqtt_switch_needed(&times, a, false, 3 * s + 1000));
+    assert(gateway_mqtt_switch_needed(&times, a, true, 3 * s + 2000));
+    gateway_mqtt_level_sent(&times, a, 4 * s);
+    assert(gateway_mqtt_switch_needed(&times, a, true, 5 * s));
+
+    /* More lamps than places, for example after some were replaced. */
+    for (int i = 0; i < 2 * GATEWAY_MAX_DEVICES; i++) {
+        const gateway_ieee_addr_t lamp = {(uint8_t)(10 + i)};
+        gateway_mqtt_level_sent(&times, lamp, 6 * s + i);
+        gateway_mqtt_level_sent(&times, lamp, 6 * s + i);
+    }
+    for (int i = GATEWAY_MAX_DEVICES; i < 2 * GATEWAY_MAX_DEVICES; i++) {
+        const gateway_ieee_addr_t lamp = {(uint8_t)(10 + i)};
+        assert(!gateway_mqtt_switch_needed(&times, lamp, true, 6 * s + 100));
+    }
+}
+
 static void test_deleted_lamp_disappears(void)
 {
     forget_broker();
@@ -326,6 +357,7 @@ int main(void)
     test_lamp_with_brightness();
     test_brightness_found_later();
     test_brightness_commands();
+    test_on_after_a_brightness();
     test_deleted_lamp_disappears();
     test_lamp_deleted_without_connection();
     test_failed_message_is_sent_later();

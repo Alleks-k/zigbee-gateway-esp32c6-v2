@@ -8,6 +8,8 @@
 #define NAME_JSON_SIZE (GATEWAY_DEVICE_NAME_MAX_LEN * 6 + 1)
 #define BRIGHTNESS_JSON_SIZE 256
 #define CONFIG_JSON_SIZE 1280
+/* Home Assistant sends ON right after a brightness, for several lamps first every brightness and then every ON. */
+#define ON_AFTER_LEVEL_US 1000000
 
 /* As it is printed on devices: the most significant byte first. */
 static void ieee_to_text(const gateway_ieee_addr_t ieee_addr, char out[IEEE_TEXT_LEN + 1])
@@ -224,6 +226,37 @@ void gateway_mqtt_devices_remove_unknown(gateway_mqtt_devices_t *devices, const 
     if (!in_list(list, count, ieee_addr)) {
         (void)send_removal(devices, ieee_addr);
     }
+}
+
+void gateway_mqtt_level_sent(gateway_mqtt_level_times_t *times, const gateway_ieee_addr_t ieee_addr, int64_t now_us)
+{
+    int oldest = 0;
+    for (int i = 0; i < GATEWAY_MAX_DEVICES; i++) {
+        if (times->lamps[i].at_us != 0 &&
+            memcmp(times->lamps[i].ieee_addr, ieee_addr, sizeof(gateway_ieee_addr_t)) == 0) {
+            oldest = i;
+            break;
+        }
+        if (times->lamps[i].at_us < times->lamps[oldest].at_us) {
+            oldest = i;
+        }
+    }
+    memcpy(times->lamps[oldest].ieee_addr, ieee_addr, sizeof(gateway_ieee_addr_t));
+    times->lamps[oldest].at_us = now_us;
+}
+
+bool gateway_mqtt_switch_needed(gateway_mqtt_level_times_t *times, const gateway_ieee_addr_t ieee_addr, bool on,
+                                int64_t now_us)
+{
+    for (int i = 0; i < GATEWAY_MAX_DEVICES; i++) {
+        if (times->lamps[i].at_us != 0 &&
+            memcmp(times->lamps[i].ieee_addr, ieee_addr, sizeof(gateway_ieee_addr_t)) == 0) {
+            bool after_level = now_us - times->lamps[i].at_us < ON_AFTER_LEVEL_US;
+            times->lamps[i].at_us = 0;
+            return !(on && after_level);
+        }
+    }
+    return true;
 }
 
 uint8_t gateway_mqtt_devices_parse_level(const char *text, size_t len)

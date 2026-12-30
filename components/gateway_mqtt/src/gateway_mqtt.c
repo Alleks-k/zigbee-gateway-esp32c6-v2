@@ -28,8 +28,6 @@
 #define DEVICES_CHECK_MS 30000
 /* Devices that the broker remembers. The rest is cleaned up after the next connection. */
 #define REMEMBERED_QUEUE_LEN 32
-/* Home Assistant sends ON right after a brightness. */
-#define ON_AFTER_LEVEL_US 1000000
 
 static const char *TAG = "MQTT";
 static _Atomic(TaskHandle_t) s_task;
@@ -45,9 +43,7 @@ static zigbee_service_handle_t s_zigbee_service;
 static atomic_uint s_connections; /* how many times the broker has been connected */
 static QueueHandle_t s_remembered; /* gateway_ieee_addr_t */
 static gateway_mqtt_devices_t s_devices; /* only the task below */
-/* The last lamp that was given a brightness, and when; only the client's task */
-static uint16_t s_level_addr = GATEWAY_SHORT_ADDR_NONE;
-static int64_t s_level_at_us;
+static gateway_mqtt_level_times_t s_level_times; /* only the client's task */
 static unsigned s_devices_connection; /* to which s_devices belongs; only the task below */
 
 static void wake_task(void)
@@ -118,10 +114,7 @@ static void on_command(const gateway_ieee_addr_t ieee_addr, const char *data, in
     if (short_addr == GATEWAY_SHORT_ADDR_NONE) {
         return;
     }
-    bool after_level = short_addr == s_level_addr && esp_timer_get_time() - s_level_at_us < ON_AFTER_LEVEL_US;
-    s_level_addr = GATEWAY_SHORT_ADDR_NONE;
-    if (on && after_level) {
-        /* The brightness has switched the lamp on. Another command would make some lamps flicker. */
+    if (!gateway_mqtt_switch_needed(&s_level_times, ieee_addr, on, esp_timer_get_time())) {
         return;
     }
     esp_err_t err = zigbee_service_send_on_off(s_zigbee_service, short_addr, ZIGBEE_ENDPOINT_AUTO, on);
@@ -140,8 +133,9 @@ static void on_level_command(const gateway_ieee_addr_t ieee_addr, const char *da
         return;
     }
     esp_err_t err = zigbee_service_send_level(s_zigbee_service, short_addr, level);
-    s_level_addr = err == ESP_OK ? short_addr : GATEWAY_SHORT_ADDR_NONE;
-    s_level_at_us = esp_timer_get_time();
+    if (err == ESP_OK) {
+        gateway_mqtt_level_sent(&s_level_times, ieee_addr, esp_timer_get_time());
+    }
     ESP_LOGI(TAG, "Brightness for 0x%04x: %u, %s", short_addr, level, esp_err_to_name(err));
 }
 

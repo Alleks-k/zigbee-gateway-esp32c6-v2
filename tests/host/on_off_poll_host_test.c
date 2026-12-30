@@ -701,8 +701,11 @@ static void test_brightness_after_power_loss(void)
     g_lamps[0].level = 70;
     run_for(10 * SECOND);
     g_lamps[0].powered = false;
+    int level_reads = g_lamps[0].level_reads;
     run_for(3600 * SECOND);
     assert(shown(0x100) == GATEWAY_ON_OFF_UNKNOWN && shown_level(0x100) == 70);
+    /* No extra traffic for a lamp without power. */
+    assert(g_lamps[0].level_reads - level_reads <= 1);
     /* It is read together with the first answer, not a round later. */
     g_lamps[0].powered = true;
     g_lamps[0].level = 30;

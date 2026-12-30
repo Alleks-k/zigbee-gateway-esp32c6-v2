@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "api_usecases.h"
+#include "status_json_builder.h"
 
 typedef struct {
     int inj_send_calls;
@@ -196,23 +197,23 @@ esp_err_t gateway_device_zigbee_send_level(zigbee_service_handle_t handle, uint1
 uint8_t gateway_device_zigbee_get_level(zigbee_service_handle_t handle, uint16_t short_addr)
 {
     (void)handle;
-    (void)short_addr;
-    return GATEWAY_LEVEL_NONE;
+    return short_addr == 1 ? 127 : GATEWAY_LEVEL_NONE;
 }
 
 gateway_on_off_state_t gateway_device_zigbee_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr)
 {
     (void)handle;
-    (void)short_addr;
-    return GATEWAY_ON_OFF_UNKNOWN;
+    return short_addr == 1 ? GATEWAY_ON_OFF_ON : short_addr == 2 ? GATEWAY_ON_OFF_OFF : GATEWAY_ON_OFF_UNKNOWN;
 }
 
 int gateway_device_zigbee_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out_devices, int max_devices)
 {
     (void)handle;
-    (void)out_devices;
-    (void)max_devices;
-    return 0;
+    assert(max_devices >= 3);
+    for (int i = 0; i < 3; i++) {
+        out_devices[i] = (zb_device_t){.short_addr = (uint16_t)(i + 1), .name = "Lamp"};
+    }
+    return 3;
 }
 
 int gateway_device_zigbee_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out_neighbors,
@@ -431,6 +432,17 @@ static void test_usecase_control_brightness(void)
     assert(api_usecase_control(g_api_usecases, &req) == ESP_ERR_INVALID_ARG && g_stub.inj_send_calls == 0);
 }
 
+static void test_devices_json(void)
+{
+    reset_stub();
+    char json[256];
+    size_t len = 0;
+    assert(build_devices_json_compact(g_api_usecases, json, sizeof(json), &len) == ESP_OK && len == strlen(json));
+    assert(strcmp(json, "{\"devices\":[{\"name\":\"Lamp\",\"short_addr\":1,\"on\":true,\"level\":127},"
+                        "{\"name\":\"Lamp\",\"short_addr\":2,\"on\":false},"
+                        "{\"name\":\"Lamp\",\"short_addr\":3,\"on\":null}]}") == 0);
+}
+
 static void test_usecase_wifi_save_mapping(void)
 {
     reset_stub();
@@ -517,6 +529,7 @@ int main(void)
     printf("Running host tests: api_usecases_host_test\n");
     test_usecase_control_with_injected_ops();
     test_usecase_control_brightness();
+    test_devices_json();
     test_usecase_wifi_save_mapping();
     test_usecase_factory_reset_mapping();
     test_default_ops_fallback_uses_facade();

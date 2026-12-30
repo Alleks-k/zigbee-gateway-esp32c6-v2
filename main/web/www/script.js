@@ -858,16 +858,19 @@ function updateElementText(id, text) {
 
 /* Поки повзунок тягнуть, список не перемальовується: новий елемент забрав би повзунок з-під пальця. */
 let levelDragged = false;
+let levelDragTimer = null;
 let devicesAfterDrag = null;
 
-function startLevelDrag() {
-    if (levelDragged) return;
+function startLevelDrag(onCancel) {
+    clearTimeout(levelDragTimer);
     levelDragged = true;
-    const end = () => {
+    const end = (event) => {
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
-        // Подія change повзунка приходить після pointerup.
-        setTimeout(() => {
+        if (event.type === 'pointercancel') onCancel();
+        // Подія change повзунка приходить після цієї.
+        clearTimeout(levelDragTimer);
+        levelDragTimer = setTimeout(() => {
             levelDragged = false;
             if (devicesAfterDrag) renderDevices(devicesAfterDrag);
         }, 100);
@@ -876,21 +879,56 @@ function startLevelDrag() {
     window.addEventListener('pointercancel', end);
 }
 
+/* Лампа повідомляє нову яскравість не одразу. Доти список зі старою не повертає повзунок назад. */
+const LEVEL_WAIT_MS = 2000;
+const wantedLevels = new Map();
+
 /* Лампа має рівні 1–254. */
 const levelToPercent = (level) => Math.max(1, Math.round(level * 100 / 254));
 const percentToLevel = (percent) => Math.round(percent * 254 / 100);
 
+function shownLevel(dev) {
+    const wanted = wantedLevels.get(dev.short_addr);
+    if (wanted && wanted.level !== dev.level && Date.now() < wanted.until) return wanted.level;
+    wantedLevels.delete(dev.short_addr);
+    return dev.level;
+}
+
 function createLevelSlider(dev, name) {
     const row = document.createElement('label');
     row.className = 'dev-level';
-    const percent = levelToPercent(dev.level);
+    const percent = levelToPercent(shownLevel(dev));
     row.innerHTML = `<input type="range" min="1" max="100" value="${percent}"${setupMode ? ' disabled' : ''}><span>${percent}%</span>`;
     const input = row.querySelector('input');
     input.setAttribute('aria-label', `Яскравість: ${name}`);
     input.dataset.addr = dev.short_addr;
-    input.addEventListener('pointerdown', startLevelDrag);
-    input.addEventListener('input', () => { row.querySelector('span').textContent = `${input.value}%`; });
-    input.addEventListener('change', () => sendControl({ addr: dev.short_addr, level: percentToLevel(Number(input.value)) }));
+    const showValue = () => { row.querySelector('span').textContent = `${input.value}%`; };
+    let before = percent;
+    let cancelled = false;
+    const restore = () => {
+        input.value = before;
+        showValue();
+    };
+    input.addEventListener('pointerdown', () => {
+        cancelled = false;
+        // Палець гортав сторінку, а не тягнув повзунок. Браузер однаково змінює значення і надсилає change.
+        startLevelDrag(() => {
+            cancelled = true;
+            restore();
+        });
+    });
+    input.addEventListener('keydown', () => { cancelled = false; });
+    input.addEventListener('input', showValue);
+    input.addEventListener('change', () => {
+        if (cancelled) {
+            restore();
+            return;
+        }
+        before = Number(input.value);
+        const level = percentToLevel(before);
+        wantedLevels.set(dev.short_addr, { level, until: Date.now() + LEVEL_WAIT_MS });
+        sendControl({ addr: dev.short_addr, level });
+    });
     return row;
 }
 

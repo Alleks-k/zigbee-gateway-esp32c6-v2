@@ -81,6 +81,7 @@ cc -std=c11 -Wall -Wextra -Werror \
     "${ROOT_DIR}/components/gateway_web_api/src/api_usecases.c" \
     "${ROOT_DIR}/components/gateway_web_api/src/api_usecases_zigbee.c" \
     "${ROOT_DIR}/components/gateway_web_api/src/api_usecases_system.c" \
+    "${ROOT_DIR}/components/gateway_web_api/src/status_json_builder.c" \
     -o "${BUILD_DIR}/api_usecases_host_test"
 
 "${BUILD_DIR}/api_usecases_host_test"

@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "gateway_config_types.h"
 #include "gateway_runtime_types.h"
@@ -59,6 +60,21 @@ void gateway_mqtt_devices_sync(gateway_mqtt_devices_t *devices, const gateway_mq
 void gateway_mqtt_devices_remove_unknown(gateway_mqtt_devices_t *devices, const gateway_mqtt_device_t *list, int count,
                                          const gateway_ieee_addr_t ieee_addr);
 
+/* When each lamp was last given a brightness. Zeroed at first. */
+typedef struct {
+    struct {
+        gateway_ieee_addr_t ieee_addr;
+        int64_t at_us; /* 0: free */
+    } lamps[GATEWAY_MAX_DEVICES];
+} gateway_mqtt_level_times_t;
+
+void gateway_mqtt_level_sent(gateway_mqtt_level_times_t *times, const gateway_ieee_addr_t ieee_addr, int64_t now_us);
+/*
+ * Whether ON or OFF has to be sent to the lamp. ON right after a brightness has not: the brightness has switched the
+ * lamp on, and another command would make some lamps flicker.
+ */
+bool gateway_mqtt_switch_needed(gateway_mqtt_level_times_t *times, const gateway_ieee_addr_t ieee_addr, bool on,
+                                int64_t now_us);
 /* The brightness in a command, or GATEWAY_LEVEL_NONE if it is not one. The text has no '\0'. */
 uint8_t gateway_mqtt_devices_parse_level(const char *text, size_t len);
 /* "zigbee_gateway/<gateway>/+/<leaf>" */

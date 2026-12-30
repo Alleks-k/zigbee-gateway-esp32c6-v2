@@ -1,0 +1,61 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "gateway_config_types.h"
+#include "gateway_runtime_types.h"
+
+/*
+ * What Home Assistant sees of the devices (MQTT Discovery). Every message is retained:
+ *   zigbee_gateway/<gateway>/<device>/availability         online, offline; exists for every device of the gateway
+ *   zigbee_gateway/<gateway>/<device>/state                ON, OFF
+ *   homeassistant/light/zigbee_gateway_<gateway>/<device>/config
+ * The last one makes Home Assistant show a lamp. It is sent once the device has reported an On/Off state, so a sensor
+ * does not become a lamp. Commands (ON, OFF) come to zigbee_gateway/<gateway>/<device>/set.
+ * <device> is the IEEE address, so a lamp stays the same after a rename or with a new network address.
+ */
+
+#define GATEWAY_MQTT_GATEWAY_ID_LEN 12
+#define GATEWAY_MQTT_TOPIC_SIZE 96
+
+typedef struct {
+    gateway_device_record_t record;
+    gateway_on_off_state_t state;
+} gateway_mqtt_device_t;
+
+/* Returns false if the message was not sent. */
+typedef bool (*gateway_mqtt_publish_fn)(void *ctx, const char *topic, const char *payload);
+
+typedef struct {
+    gateway_ieee_addr_t ieee_addr;
+    bool available;
+    bool available_sent;
+    gateway_on_off_state_t state_sent; /* GATEWAY_ON_OFF_UNKNOWN: none */
+    bool config_sent;
+    char name_sent[GATEWAY_DEVICE_NAME_MAX_LEN + 1];
+} gateway_mqtt_sent_t;
+
+/* What the broker has been told over the current connection. Zeroed for a new one, so that everything is sent again. */
+typedef struct {
+    char gateway_id[GATEWAY_MQTT_GATEWAY_ID_LEN + 1];
+    gateway_mqtt_publish_fn publish;
+    void *publish_ctx;
+    int count;
+    gateway_mqtt_sent_t sent[GATEWAY_MAX_DEVICES];
+} gateway_mqtt_devices_t;
+
+/* Sends what has changed since the last call. What could not be sent is tried again by the next call. */
+void gateway_mqtt_devices_sync(gateway_mqtt_devices_t *devices, const gateway_mqtt_device_t *list, int count);
+/*
+ * For a device that the broker still remembers from an earlier connection: removes it from Home Assistant if it is no
+ * longer in the list.
+ */
+void gateway_mqtt_devices_remove_unknown(gateway_mqtt_devices_t *devices, const gateway_mqtt_device_t *list, int count,
+                                         const gateway_ieee_addr_t ieee_addr);
+
+/* "zigbee_gateway/<gateway>/+/<leaf>" */
+void gateway_mqtt_devices_filter(char *out, size_t out_size, const char *gateway_id, const char *leaf);
+/* Whether the topic is "zigbee_gateway/<gateway>/<device>/<leaf>", and of which device. The topic has no '\0'. */
+bool gateway_mqtt_devices_parse_topic(const char *topic, size_t topic_len, const char *gateway_id, const char *leaf,
+                                      gateway_ieee_addr_t out_ieee_addr);

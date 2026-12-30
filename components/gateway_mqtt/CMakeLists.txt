@@ -1,13 +1,17 @@
 idf_component_register(
     SRCS
         "src/gateway_mqtt.c"
+        "src/gateway_mqtt_devices.c"
         "src/gateway_mqtt_rules.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
+        gateway_core
+        gateway_core_zigbee
         gateway_shared_config
     PRIV_REQUIRES
-        gateway_core
+        gateway_core_events
+        esp_event
         esp_hw_support
         mqtt
 )

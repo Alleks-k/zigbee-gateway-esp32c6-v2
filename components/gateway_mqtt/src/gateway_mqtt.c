@@ -82,10 +82,11 @@ static void disconnect(void)
     if (!s_client) {
         return;
     }
-    if (atomic_load(&s_state) == GATEWAY_MQTT_CONNECTED) {
-        /* The broker sends the last will only when a connection breaks, not after a proper goodbye. */
-        (void)esp_mqtt_client_publish(s_client, s_status_topic, "offline", 0, 0, 1);
-    }
+    /*
+     * The broker sends the last will only when a connection breaks, not after a proper goodbye. Not only when connected:
+     * an attempt that is running may still succeed, and this waits for it. Without a connection nothing is sent.
+     */
+    (void)esp_mqtt_client_publish(s_client, s_status_topic, "offline", 0, 0, 1);
     /* Waits for the client's own task, so no event of the old connection comes after this. */
     (void)esp_mqtt_client_destroy(s_client);
     s_client = NULL;

@@ -21,6 +21,16 @@
  */
 #define MAX_OPEN_QUESTIONS 12
 
+/*
+ * The reads of one value whose answers are still wanted. An answer can come seconds late, when the radio lost it at
+ * first. If the value may have changed in the meantime, only answers to later reads count.
+ */
+typedef struct {
+    uint8_t first; /* transaction numbers of the oldest and the latest read */
+    uint8_t last;
+    bool open; /* the latest read has not been answered */
+} zcl_reads_t;
+
 typedef struct {
     uint16_t short_addr; /* 0 is the coordinator, so it marks a free entry */
     uint8_t endpoint;    /* the one with the On/Off server, 0 if not known */
@@ -34,6 +44,9 @@ typedef struct {
     bool level_pending;       /* asked for the brightness, neither it nor an On/Off state has come since */
     uint8_t level_unanswered; /* how often in a row the On/Off state came instead */
     int64_t level_asked_at_us;
+    zcl_reads_t on_off_reads;
+    zcl_reads_t level_reads;
+    bool answers_reads; /* so a report need not be trusted: it can be late too */
 } on_off_poll_entry_t;
 
 struct gateway_zigbee_runtime {
@@ -63,10 +76,12 @@ void on_off_poll_start(gateway_zigbee_runtime_handle_t handle);
 void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, bool joined);
 /* The endpoint to send On/Off commands to. */
 uint8_t on_off_endpoint(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr);
+/* In place of the transaction number of a read: the device sent the value on its own. */
+#define ZCL_REPORT (-1)
 void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
-                         const esp_zb_zcl_attribute_t *attribute);
+                         const esp_zb_zcl_attribute_t *attribute, int read_tsn);
 void level_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl_addr_t *src, uint8_t src_endpoint,
-                        const esp_zb_zcl_attribute_t *attribute, bool report);
+                        const esp_zb_zcl_attribute_t *attribute, int read_tsn);
 /* Share the radio so that devices find the network for this time. 0 means the network is closed. */
 void join_radio_network_open(uint8_t seconds);
 /* Give Zigbee priority over Wi-Fi while a joining device exchanges its key. */

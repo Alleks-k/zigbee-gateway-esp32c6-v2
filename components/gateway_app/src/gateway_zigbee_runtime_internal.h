@@ -28,7 +28,7 @@
 typedef struct {
     uint8_t first; /* transaction numbers of the oldest and the latest read */
     uint8_t last;
-    bool open; /* the latest read has not been answered */
+    bool open; /* false: no answer is wanted, because it came or because the value may have changed */
 } zcl_reads_t;
 
 typedef struct {

@@ -11,7 +11,6 @@
 #define MAX_ANSWERS 64
 #define ANSWER_MS 20
 /* The stack of the lamp repeats an answer that was lost on the way. */
-#define LATE_ANSWER_MS 6600
 #define STACK_QUESTIONS 16
 
 typedef struct {
@@ -48,6 +47,7 @@ static struct {
     uint32_t at;
 } g_answers[MAX_ANSWERS];
 static uint8_t g_tsn;
+static uint32_t g_late_ms;
 static lamp_t g_lamps[MAX_DEVICES];
 static int g_lamp_count;
 static int g_binds;
@@ -229,7 +229,7 @@ uint8_t esp_zb_zcl_read_attr_cmd_req(esp_zb_zcl_read_attr_cmd_t *cmd)
             if (lamp->lost_level_reads > 0) {
                 lamp->lost_level_reads--;
             } else if (lamp->powered && lamp->level != 0) {
-                answer_later(lamp, true, lamp->late_level_reads > 0 ? LATE_ANSWER_MS : ANSWER_MS);
+                answer_later(lamp, true, lamp->late_level_reads > 0 ? g_late_ms : ANSWER_MS);
                 lamp->late_level_reads -= lamp->late_level_reads > 0;
             }
             continue;
@@ -238,7 +238,7 @@ uint8_t esp_zb_zcl_read_attr_cmd_req(esp_zb_zcl_read_attr_cmd_t *cmd)
         if (lamp->lost_reads > 0) {
             lamp->lost_reads--;
         } else if (lamp->powered) {
-            answer_later(lamp, false, lamp->late_reads > 0 ? LATE_ANSWER_MS : ANSWER_MS);
+            answer_later(lamp, false, lamp->late_reads > 0 ? g_late_ms : ANSWER_MS);
             lamp->late_reads -= lamp->late_reads > 0;
         }
     }
@@ -299,6 +299,7 @@ static void set_up(int lamp_count)
     memset(g_lamps, 0, sizeof(g_lamps));
     memset(g_answers, 0, sizeof(g_answers));
     g_tsn = 0;
+    g_late_ms = 6600;
     g_now = 0;
     g_binds = 0;
     g_report_configs = 0;
@@ -855,6 +856,24 @@ static void test_a_lost_answer_is_asked_for_again(void)
     assert(g_lamps[0].reads - reads <= 2);
 }
 
+static void test_a_report_with_a_lost_answer(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_lamps[0].on = 0;
+    g_lamps[0].lost_reads = 1;
+    lamp_sends_state(&g_lamps[0]);
+    run_for(1100);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF);
+
+    /* The first sign of life after an absence is shown at once. */
+    g_lamps[0].powered = false;
+    run_for(130 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_UNKNOWN);
+    lamp_sends_state(&g_lamps[0]);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF);
+}
+
 static void test_a_device_that_only_reports(void)
 {
     set_up(1);
@@ -882,6 +901,136 @@ static void test_brightness_after_a_short_power_loss(void)
     lamp_sends_state(&g_lamps[0]);
     run_for(200);
     assert(shown(0x100) == GATEWAY_ON_OFF_OFF && shown_level(0x100) == 30);
+}
+
+/* The old answer comes when the answer to the next read is still on its way. */
+static void test_a_late_answer_comes_before_the_next_one(void)
+{
+    set_up(1);
+    g_lamps[0].level = 70;
+    run_for(10 * SECOND);
+    g_late_ms = 3000;
+    g_lamps[0].late_reads = 4;
+    g_lamps[0].late_level_reads = 4;
+    command(&g_lamps[0], 0, 70);
+    run_for(2700);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    command(&g_lamps[0], 1, 30);
+    for (int i = 0; i < 60; i++) {
+        run_for(100);
+        assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    }
+    assert(shown_level(0x100) == 30);
+
+    /* A command whose old brightness comes late. */
+    g_lamps[0].late_level_reads = 2;
+    command(&g_lamps[0], 1, 50);
+    run_for(3100);
+    command(&g_lamps[0], 1, 90);
+    for (int i = 0; i < 60; i++) {
+        run_for(100);
+        assert(shown_level(0x100) != 50);
+    }
+    assert(shown_level(0x100) == 90);
+}
+
+/* The second report is equal to the shown state, but the answers on their way are about the state in between. */
+static void test_two_quick_changes_on_the_lamp(void)
+{
+    set_up(1);
+    g_lamps[0].level = 100;
+    run_for(10 * SECOND);
+    g_late_ms = 3000;
+    g_lamps[0].late_reads = 4;
+    g_lamps[0].on = 0;
+    lamp_sends_state(&g_lamps[0]);
+    run_for(2 * SECOND);
+    g_lamps[0].on = 1;
+    lamp_sends_state(&g_lamps[0]);
+    for (int i = 0; i < 60; i++) {
+        run_for(100);
+        assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    }
+
+    g_lamps[0].late_level_reads = 4;
+    g_lamps[0].level = 30;
+    lamp_sends_level(&g_lamps[0], 30, ZCL_REPORT);
+    run_for(2 * SECOND);
+    g_lamps[0].level = 100;
+    lamp_sends_level(&g_lamps[0], 100, ZCL_REPORT);
+    for (int i = 0; i < 60; i++) {
+        run_for(100);
+        assert(shown_level(0x100) == 100);
+    }
+}
+
+/* Reads on their way at the same time: the answers count in the order of the reads. */
+static void test_answers_in_the_wrong_order(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    lamp_t off = g_lamps[0];
+    off.on = 0;
+    g_lamps[0].lost_reads = 2;
+    on_off_read_soon(&g_runtime, 0x100, false);
+    run_for(1500);
+    const zcl_reads_t *reads = &g_runtime.on_off_poll[0].on_off_reads;
+    uint8_t first = reads->first;
+    uint8_t last = reads->last;
+    assert(reads->open && first != last);
+    lamp_answers_state(&off, (uint8_t)(last + 1));
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON && reads->open);
+    lamp_answers_state(&g_lamps[0], first);
+    assert(reads->open);
+    lamp_answers_state(&off, first);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    lamp_answers_state(&off, last);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF && !reads->open);
+}
+
+static void test_a_brightness_report_does_not_delay_the_state(void)
+{
+    set_up(1);
+    g_lamps[0].level = 70;
+    run_for(10 * SECOND);
+    g_lamps[0].on = 0;
+    lamp_sends_state(&g_lamps[0]);
+    lamp_sends_level(&g_lamps[0], 1, ZCL_REPORT);
+    run_for(100);
+    assert(shown(0x100) == GATEWAY_ON_OFF_OFF);
+}
+
+static void test_a_late_brightness_is_better_than_none(void)
+{
+    set_up(1);
+    run_for(60 * SECOND);
+    assert(shown_level(0x100) == GATEWAY_LEVEL_NONE);
+    lamp_t late = g_lamps[0];
+    lamp_sends_level(&late, 70, (uint8_t)(g_tsn - 90));
+    assert(shown_level(0x100) == 70);
+}
+
+static void test_a_late_answer_shows_that_the_device_is_there(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_runtime.on_off_poll[0].unanswered = 3;
+    g_runtime.on_off_poll[0].on_off_reads.open = false;
+    lamp_answers_state(&g_lamps[0], g_tsn);
+    assert(g_runtime.on_off_poll[0].unanswered < 3);
+}
+
+static void test_a_lamp_that_may_be_away_is_not_asked_again(void)
+{
+    set_up(1);
+    run_for(10 * SECOND);
+    g_lamps[0].powered = false;
+    run_for(70 * SECOND);
+    assert(shown(0x100) == GATEWAY_ON_OFF_ON);
+    int reads = g_lamps[0].reads;
+    on_off_read_soon(&g_runtime, 0x100, false);
+    run_for(3 * SECOND);
+    assert(g_lamps[0].reads == reads + 1);
 }
 
 /* The transaction numbers are shared by all devices and start over after 255. */
@@ -945,9 +1094,17 @@ int main(void)
     test_a_late_answer_does_not_bring_the_old_state_back();
     test_a_late_report_does_not_bring_the_old_state_back();
     test_a_lost_answer_is_asked_for_again();
+    test_a_report_with_a_lost_answer();
     test_a_device_that_only_reports();
     test_brightness_after_a_short_power_loss();
     test_transaction_numbers_start_over();
+    test_a_late_answer_comes_before_the_next_one();
+    test_two_quick_changes_on_the_lamp();
+    test_answers_in_the_wrong_order();
+    test_a_brightness_report_does_not_delay_the_state();
+    test_a_late_brightness_is_better_than_none();
+    test_a_late_answer_shows_that_the_device_is_there();
+    test_a_lamp_that_may_be_away_is_not_asked_again();
     printf("Host tests passed: on_off_poll_host_test\n");
     return 0;
 }

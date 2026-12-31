@@ -328,12 +328,12 @@ static void read_again_cb(uint8_t index)
     }
 }
 
-/* A device that is known to be away is not asked again: each request without an answer takes memory for seconds. */
+/* A device that may be away is not asked again: each request without an answer takes memory for seconds. */
 static void read_again_later(gateway_zigbee_runtime_handle_t handle, const on_off_poll_entry_t *entry)
 {
     uint8_t index = (uint8_t)(entry - handle->on_off_poll);
     esp_zb_scheduler_alarm_cancel(read_again_cb, index);
-    if (device_service_get_on_off(handle->device_service, entry->short_addr) != GATEWAY_ON_OFF_UNKNOWN) {
+    if (entry->unanswered <= 1) {
         esp_zb_scheduler_alarm(read_again_cb, index, READ_AGAIN_MS);
     }
 }
@@ -345,6 +345,13 @@ static void read_soon_cb(uint8_t index)
         request_state(handle, &handle->on_off_poll[index]);
         read_again_later(handle, &handle->on_off_poll[index]);
     }
+}
+
+static void read_in(gateway_zigbee_runtime_handle_t handle, const on_off_poll_entry_t *entry, uint32_t delay_ms)
+{
+    uint8_t index = (uint8_t)(entry - handle->on_off_poll);
+    esp_zb_scheduler_alarm_cancel(read_soon_cb, index);
+    esp_zb_scheduler_alarm(read_soon_cb, index, delay_ms);
 }
 
 void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_addr, bool joined)
@@ -360,9 +367,7 @@ void on_off_read_soon(gateway_zigbee_runtime_handle_t handle, uint16_t short_add
     /* What the device said until now is about its old state. */
     entry->on_off_reads.open = false;
     entry->level_reads.open = false;
-    uint8_t index = (uint8_t)(entry - handle->on_off_poll);
-    esp_zb_scheduler_alarm_cancel(read_soon_cb, index);
-    esp_zb_scheduler_alarm(read_soon_cb, index, joined ? READ_AFTER_JOIN_MS : READ_AFTER_COMMAND_MS);
+    read_in(handle, entry, joined ? READ_AFTER_JOIN_MS : READ_AFTER_COMMAND_MS);
 }
 
 static void poll_tick_cb(uint8_t param)
@@ -441,7 +446,8 @@ void on_off_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zc
         }
         answer_came(&entry->on_off_reads, (uint8_t)read_tsn);
         entry->answers_reads = true;
-    } else if (entry && entry->answers_reads && changed && known != GATEWAY_ON_OFF_UNKNOWN) {
+    } else if (entry && entry->answers_reads && (changed || entry->on_off_reads.open) &&
+               known != GATEWAY_ON_OFF_UNKNOWN) {
         device_is_there(entry);
         entry->on_off_reads.open = false;
         read_on_off(handle, entry);
@@ -489,21 +495,24 @@ void level_handle_value(gateway_zigbee_runtime_handle_t handle, const esp_zb_zcl
     uint8_t level = *(const uint8_t *)attribute->data.value;
     level = level < 1 ? 1 : level > GATEWAY_LEVEL_MAX ? GATEWAY_LEVEL_MAX : level;
     uint8_t known = device_service_get_level(handle->device_service, short_addr);
+    on_off_poll_entry_t *entry = find_poll_entry(handle, short_addr);
     if (read_tsn == ZCL_REPORT) {
         /* It may be a step on the way to the new brightness: some lamps go through the lowest one to switch on. */
-        if (known != level) {
-            on_off_read_soon(handle, short_addr, false);
+        entry = entry ? entry : poll_entry(handle, short_addr);
+        if (entry && (known != level || entry->level_reads.open)) {
+            entry->level_reads.open = false;
+            read_in(handle, entry, READ_AFTER_COMMAND_MS);
         }
         return;
     }
-    on_off_poll_entry_t *entry = find_poll_entry(handle, short_addr);
     if (entry) {
         entry->level_pending = false;
         entry->level_unanswered = 0;
-        if (!answer_is_wanted(&entry->level_reads, (uint8_t)read_tsn)) {
+        if (answer_is_wanted(&entry->level_reads, (uint8_t)read_tsn)) {
+            answer_came(&entry->level_reads, (uint8_t)read_tsn);
+        } else if (known != GATEWAY_LEVEL_NONE) {
             return;
         }
-        answer_came(&entry->level_reads, (uint8_t)read_tsn);
     }
     if (device_service_set_level(handle->device_service, short_addr, level) != GATEWAY_STATUS_OK) {
         return;

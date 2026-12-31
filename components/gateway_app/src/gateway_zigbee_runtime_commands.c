@@ -60,6 +60,29 @@ static esp_err_t zigbee_runtime_send_on_off(uint16_t short_addr, uint8_t endpoin
     return ESP_OK;
 }
 
+static esp_err_t zigbee_runtime_send_level(uint16_t short_addr, uint8_t level)
+{
+    gateway_zigbee_runtime_handle_t runtime = gateway_zigbee_runtime_get_active();
+    esp_err_t ret = gateway_zigbee_runtime_lock(runtime);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    esp_zb_zcl_move_to_level_cmd_t cmd_req = {
+        .zcl_basic_cmd = {
+            .dst_addr_u.addr_short = short_addr,
+            .dst_endpoint = on_off_endpoint(runtime, short_addr),
+            .src_endpoint = ESP_ZB_GATEWAY_ENDPOINT,
+        },
+        .address_mode = ESP_ZB_APS_ADDR_MODE_16_ENDP_PRESENT,
+        .level = level,
+        .transition_time = 0,
+    };
+    esp_zb_zcl_level_move_to_level_with_onoff_cmd_req(&cmd_req);
+    on_off_read_soon(runtime, short_addr, false);
+    esp_zb_lock_release();
+    return ESP_OK;
+}
+
 static esp_err_t zigbee_runtime_delete_device(uint16_t short_addr)
 {
     gateway_zigbee_runtime_handle_t runtime = gateway_zigbee_runtime_get_active();
@@ -89,6 +112,7 @@ static esp_err_t zigbee_runtime_rename_device(uint16_t short_addr, const char *n
 
 static const zigbee_service_runtime_ops_t s_zigbee_runtime_ops = {
     .send_on_off = zigbee_runtime_send_on_off,
+    .send_level = zigbee_runtime_send_level,
     .delete_device = zigbee_runtime_delete_device,
     .rename_device = zigbee_runtime_rename_device,
 };

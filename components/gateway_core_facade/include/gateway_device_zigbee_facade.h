@@ -13,6 +13,8 @@ esp_err_t gateway_device_zigbee_send_on_off(zigbee_service_handle_t handle, uint
                                             uint8_t on_off);
 esp_err_t gateway_device_zigbee_get_network_status(zigbee_service_handle_t handle, zigbee_network_status_t *out_status);
 gateway_on_off_state_t gateway_device_zigbee_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr);
+esp_err_t gateway_device_zigbee_send_level(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t level);
+uint8_t gateway_device_zigbee_get_level(zigbee_service_handle_t handle, uint16_t short_addr);
 int gateway_device_zigbee_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out_devices, int max_devices);
 int gateway_device_zigbee_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out_neighbors,
                                                     int max_neighbors);

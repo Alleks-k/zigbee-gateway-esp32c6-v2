@@ -21,6 +21,11 @@ typedef enum {
     GATEWAY_ON_OFF_ON,
 } gateway_on_off_state_t;
 
+/* Brightness of a lamp as in the Zigbee Level Control cluster. */
+#define GATEWAY_LEVEL_NONE 0 /* the device has no brightness, or it is not known yet */
+#define GATEWAY_LEVEL_MIN 2  /* the lowest to ask for: with level 1 some lamps switch off */
+#define GATEWAY_LEVEL_MAX 254
+
 typedef struct {
     uint32_t pan_id;
     uint32_t channel;

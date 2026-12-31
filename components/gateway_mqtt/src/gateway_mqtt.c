@@ -5,6 +5,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -42,6 +43,7 @@ static zigbee_service_handle_t s_zigbee_service;
 static atomic_uint s_connections; /* how many times the broker has been connected */
 static QueueHandle_t s_remembered; /* gateway_ieee_addr_t */
 static gateway_mqtt_devices_t s_devices; /* only the task below */
+static gateway_mqtt_level_times_t s_level_times; /* only the client's task */
 static unsigned s_devices_connection; /* to which s_devices belongs; only the task below */
 
 static void wake_task(void)
@@ -79,13 +81,28 @@ static int get_devices(gateway_mqtt_device_t out[MAX_DEVICES])
 {
     zb_device_t records[MAX_DEVICES];
     gateway_on_off_state_t states[MAX_DEVICES];
-    int count = device_service_get_saved(s_device_service, records, states, MAX_DEVICES);
+    uint8_t levels[MAX_DEVICES];
+    int count = device_service_get_saved(s_device_service, records, states, levels, MAX_DEVICES);
     for (int i = 0; i < count; i++) {
-        out[i] = (gateway_mqtt_device_t){.record = records[i], .state = states[i]};
+        out[i] = (gateway_mqtt_device_t){.record = records[i], .state = states[i], .level = levels[i]};
     }
     return count;
 }
 
+static uint16_t short_addr_of(const gateway_ieee_addr_t ieee_addr)
+{
+    zb_device_t records[MAX_DEVICES];
+    int count = device_service_get_snapshot(s_device_service, records, MAX_DEVICES);
+    for (int i = 0; i < count; i++) {
+        if (memcmp(records[i].ieee_addr, ieee_addr, sizeof(gateway_ieee_addr_t)) == 0) {
+            return records[i].short_addr;
+        }
+    }
+    ESP_LOGW(TAG, "Command for an unknown device");
+    return GATEWAY_SHORT_ADDR_NONE;
+}
+
+/* Home Assistant shows the new state when the lamp has reported it. */
 static void on_command(const gateway_ieee_addr_t ieee_addr, const char *data, int len)
 {
     bool on = len == 2 && memcmp(data, "ON", 2) == 0;
@@ -93,20 +110,33 @@ static void on_command(const gateway_ieee_addr_t ieee_addr, const char *data, in
         ESP_LOGW(TAG, "Unknown command");
         return;
     }
-    zb_device_t records[MAX_DEVICES];
-    gateway_on_off_state_t states[MAX_DEVICES];
-    int count = device_service_get_saved(s_device_service, records, states, MAX_DEVICES);
-    for (int i = 0; i < count; i++) {
-        if (memcmp(records[i].ieee_addr, ieee_addr, sizeof(gateway_ieee_addr_t)) != 0 ||
-            records[i].short_addr == GATEWAY_SHORT_ADDR_NONE) {
-            continue;
-        }
-        /* Home Assistant shows the new state when the lamp has reported it. */
-        esp_err_t err = zigbee_service_send_on_off(s_zigbee_service, records[i].short_addr, ZIGBEE_ENDPOINT_AUTO, on);
-        ESP_LOGI(TAG, "Command for 0x%04x: %s, %s", records[i].short_addr, on ? "ON" : "OFF", esp_err_to_name(err));
+    uint16_t short_addr = short_addr_of(ieee_addr);
+    if (short_addr == GATEWAY_SHORT_ADDR_NONE) {
         return;
     }
-    ESP_LOGW(TAG, "Command for an unknown device");
+    if (!gateway_mqtt_switch_needed(&s_level_times, ieee_addr, on, esp_timer_get_time())) {
+        return;
+    }
+    esp_err_t err = zigbee_service_send_on_off(s_zigbee_service, short_addr, ZIGBEE_ENDPOINT_AUTO, on);
+    ESP_LOGI(TAG, "Command for 0x%04x: %s, %s", short_addr, on ? "ON" : "OFF", esp_err_to_name(err));
+}
+
+static void on_level_command(const gateway_ieee_addr_t ieee_addr, const char *data, int len)
+{
+    uint8_t level = gateway_mqtt_devices_parse_level(data, (size_t)len);
+    if (level == GATEWAY_LEVEL_NONE) {
+        ESP_LOGW(TAG, "Unknown brightness");
+        return;
+    }
+    uint16_t short_addr = short_addr_of(ieee_addr);
+    if (short_addr == GATEWAY_SHORT_ADDR_NONE) {
+        return;
+    }
+    esp_err_t err = zigbee_service_send_level(s_zigbee_service, short_addr, level);
+    if (err == ESP_OK) {
+        gateway_mqtt_level_sent(&s_level_times, ieee_addr, esp_timer_get_time());
+    }
+    ESP_LOGI(TAG, "Brightness for 0x%04x: %u, %s", short_addr, level, esp_err_to_name(err));
 }
 
 static void on_message(const esp_mqtt_event_t *event)
@@ -121,6 +151,11 @@ static void on_message(const esp_mqtt_event_t *event)
         /* A retained command is an old one, sent again after every connection. */
         if (!event->retain) {
             on_command(ieee_addr, event->data, event->data_len);
+        }
+    } else if (gateway_mqtt_devices_parse_topic(event->topic, topic_len, s_devices.gateway_id, "set_brightness",
+                                                ieee_addr)) {
+        if (!event->retain) {
+            on_level_command(ieee_addr, event->data, event->data_len);
         }
     } else if (event->retain && gateway_mqtt_devices_parse_topic(event->topic, topic_len, s_devices.gateway_id,
                                                                  "availability", ieee_addr)) {
@@ -150,6 +185,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t event_i
         /* If this fails, the client reports the broken connection from inside the call. */
         (void)esp_mqtt_client_publish(event->client, s_status_topic, "online", 0, 1, 1);
         subscribe(event->client, "set");
+        subscribe(event->client, "set_brightness");
         subscribe(event->client, "availability");
         atomic_fetch_add(&s_connections, 1);
         wake_task();

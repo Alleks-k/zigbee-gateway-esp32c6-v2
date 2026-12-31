@@ -13,5 +13,6 @@ idf_component_register(
         gateway_core_events
         esp_event
         esp_hw_support
+        esp_timer
         mqtt
 )

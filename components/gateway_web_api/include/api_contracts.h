@@ -3,6 +3,7 @@
 #include "esp_err.h"
 #include "esp_http_server.h"
 #include "gateway_config_types.h"
+#include "gateway_runtime_types.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -14,6 +15,7 @@ typedef struct {
     uint16_t addr;
     uint8_t ep; /* ZIGBEE_ENDPOINT_AUTO if not given */
     uint8_t cmd;
+    uint8_t level; /* brightness to set instead of the command, or GATEWAY_LEVEL_NONE */
 } api_control_request_t;
 
 typedef struct {

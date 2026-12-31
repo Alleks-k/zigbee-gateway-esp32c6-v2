@@ -14,6 +14,7 @@ struct gateway_state_store;
 
 typedef struct {
     esp_err_t (*send_on_off)(uint16_t short_addr, uint8_t endpoint, uint8_t on_off);
+    esp_err_t (*send_level)(uint16_t short_addr, uint8_t level);
     esp_err_t (*delete_device)(uint16_t short_addr);
     esp_err_t (*rename_device)(uint16_t short_addr, const char *name);
 } zigbee_service_runtime_ops_t;
@@ -34,6 +35,9 @@ esp_err_t zigbee_service_get_network_status(zigbee_service_handle_t handle, zigb
 esp_err_t zigbee_service_permit_join(zigbee_service_handle_t handle, uint16_t seconds);
 esp_err_t zigbee_service_send_on_off(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t endpoint, uint8_t on_off);
 gateway_on_off_state_t zigbee_service_get_on_off(zigbee_service_handle_t handle, uint16_t short_addr);
+/* Sets the brightness, GATEWAY_LEVEL_MIN to GATEWAY_LEVEL_MAX, and switches the lamp on. A lower level is raised. */
+esp_err_t zigbee_service_send_level(zigbee_service_handle_t handle, uint16_t short_addr, uint8_t level);
+uint8_t zigbee_service_get_level(zigbee_service_handle_t handle, uint16_t short_addr);
 int zigbee_service_get_devices_snapshot(zigbee_service_handle_t handle, zb_device_t *out, size_t max_items);
 int zigbee_service_get_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out, size_t max_items);
 esp_err_t zigbee_service_refresh_neighbor_lqi_snapshot(zigbee_service_handle_t handle, zigbee_neighbor_lqi_t *out,

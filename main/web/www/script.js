@@ -842,7 +842,8 @@ function applySetupMode(active, networkSaved) {
         document.getElementById('setupNoticeSaved').hidden = !networkSaved;
         if (!active) resetSetupExit();
     }
-    document.querySelectorAll('#deviceList .btn-on, #deviceList .btn-off').forEach((btn) => { btn.disabled = active; });
+    document.querySelectorAll('#deviceList .btn-on, #deviceList .btn-off, #deviceList .dev-level input')
+        .forEach((control) => { control.disabled = active; });
     const permitBtn = document.getElementById('permitJoinBtn');
     if (permitBtn) permitBtn.disabled = active || permitJoinActive;
 }
@@ -855,12 +856,94 @@ function updateElementText(id, text) {
     if (el) el.innerText = text;
 }
 
+/* Поки повзунок тягнуть, список не перемальовується: новий елемент забрав би повзунок з-під пальця. */
+let levelDragged = false;
+let levelDragTimer = null;
+let devicesAfterDrag = null;
+
+function startLevelDrag(onCancel) {
+    clearTimeout(levelDragTimer);
+    levelDragged = true;
+    const end = (event) => {
+        window.removeEventListener('pointerup', end);
+        window.removeEventListener('pointercancel', end);
+        if (event.type === 'pointercancel') onCancel();
+        // Подія change повзунка приходить після цієї.
+        clearTimeout(levelDragTimer);
+        levelDragTimer = setTimeout(() => {
+            levelDragged = false;
+            if (devicesAfterDrag) renderDevices(devicesAfterDrag);
+        }, 100);
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+}
+
+/* Лампа повідомляє нову яскравість не одразу. Доти список зі старою не повертає повзунок назад. */
+const LEVEL_WAIT_MS = 2000;
+const wantedLevels = new Map();
+
+/* Лампа має рівні 1–254. */
+const levelToPercent = (level) => Math.max(1, Math.round(level * 100 / 254));
+const percentToLevel = (percent) => Math.round(percent * 254 / 100);
+
+function shownLevel(dev) {
+    const wanted = wantedLevels.get(dev.short_addr);
+    if (wanted && wanted.level !== dev.level && Date.now() < wanted.until) return wanted.level;
+    wantedLevels.delete(dev.short_addr);
+    return dev.level;
+}
+
+function createLevelSlider(dev, name) {
+    const row = document.createElement('label');
+    row.className = 'dev-level';
+    const percent = levelToPercent(shownLevel(dev));
+    row.innerHTML = `<input type="range" min="1" max="100" value="${percent}"${setupMode ? ' disabled' : ''}><span>${percent}%</span>`;
+    const input = row.querySelector('input');
+    input.setAttribute('aria-label', `Яскравість: ${name}`);
+    input.dataset.addr = dev.short_addr;
+    const showValue = () => { row.querySelector('span').textContent = `${input.value}%`; };
+    let before = percent;
+    let cancelled = false;
+    const restore = () => {
+        input.value = before;
+        showValue();
+    };
+    input.addEventListener('pointerdown', () => {
+        cancelled = false;
+        // Палець гортав сторінку, а не тягнув повзунок. Браузер однаково змінює значення і надсилає change.
+        startLevelDrag(() => {
+            cancelled = true;
+            restore();
+        });
+    });
+    input.addEventListener('keydown', () => { cancelled = false; });
+    input.addEventListener('input', showValue);
+    input.addEventListener('change', () => {
+        if (cancelled) {
+            restore();
+            return;
+        }
+        before = Number(input.value);
+        const level = percentToLevel(before);
+        wantedLevels.set(dev.short_addr, { level, until: Date.now() + LEVEL_WAIT_MS });
+        sendControl({ addr: dev.short_addr, level });
+    });
+    return row;
+}
+
 /**
  * Відображення списку пристроїв у HTML
  */
 function renderDevices(devices) {
     const list = document.getElementById('deviceList');
     if (!list) return;
+    if (levelDragged) {
+        devicesAfterDrag = devices || [];
+        return;
+    }
+    devicesAfterDrag = null;
+    const focusedLevel = document.activeElement?.closest('.dev-level input')?.dataset.addr;
 
     list.innerHTML = ''; // Очищення списку
     const currentCount = devices ? devices.length : 0;
@@ -902,8 +985,10 @@ function renderDevices(devices) {
         li.querySelector('.btn-off').addEventListener('click', () => controlDevice(dev.short_addr, 0));
         li.querySelector('.btn-edit').addEventListener('click', () => openEditModal(dev.short_addr, displayName));
         li.querySelector('.btn-del').addEventListener('click', () => deleteDevice(dev.short_addr));
+        if (dev.level) li.appendChild(createLevelSlider(dev, displayName));
         list.appendChild(li);
     });
+    if (focusedLevel) list.querySelector(`.dev-level input[data-addr="${focusedLevel}"]`)?.focus();
 
     if (permitJoinActive && currentCount > permitJoinStartDeviceCount) {
         showToast('Пристрій додано, режим join завершено');
@@ -1353,11 +1438,10 @@ function permitJoin() {
  * @param {number} cmd - 1 (On) або 0 (Off)
  */
 function controlDevice(addr, cmd) {
-    const payload = {
-        addr: addr,
-        cmd: cmd
-    };
+    sendControl({ addr, cmd });
+}
 
+function sendControl(payload) {
     requestJson(apiUrl('/control'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

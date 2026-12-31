@@ -9,7 +9,8 @@
 /* Kept in RAM only and matched by IEEE address, so it survives a short address change. */
 typedef struct {
     gateway_ieee_addr_t ieee_addr;
-    gateway_on_off_state_t state; /* GATEWAY_ON_OFF_UNKNOWN marks a free entry */
+    gateway_on_off_state_t state;
+    uint8_t level; /* an entry with neither a state nor a level is free */
 } device_on_off_entry_t;
 
 struct device_service {

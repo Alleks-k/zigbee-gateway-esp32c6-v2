@@ -10,6 +10,7 @@
 
 typedef struct {
     esp_err_t (*send_on_off)(uint16_t short_addr, uint8_t endpoint, uint8_t on_off);
+    esp_err_t (*send_level)(uint16_t short_addr, uint8_t level);
     esp_err_t (*wifi_save_credentials)(const char *ssid, const char *password);
     esp_err_t (*schedule_reboot)(uint32_t delay_ms);
     esp_err_t (*factory_reset_and_reboot)(uint32_t reboot_delay_ms);
@@ -116,6 +117,7 @@ esp_err_t api_usecase_wifi_save(api_usecases_handle_t handle, const api_wifi_sav
 esp_err_t api_usecase_factory_reset(api_usecases_handle_t handle);
 esp_err_t api_usecase_get_network_status(api_usecases_handle_t handle, zigbee_network_status_t *out_status);
 gateway_on_off_state_t api_usecase_get_on_off(api_usecases_handle_t handle, uint16_t short_addr);
+uint8_t api_usecase_get_level(api_usecases_handle_t handle, uint16_t short_addr);
 int api_usecase_get_devices_snapshot(api_usecases_handle_t handle, zb_device_t *out_devices, int max_devices);
 int api_usecase_get_neighbor_lqi_snapshot(api_usecases_handle_t handle, zigbee_neighbor_lqi_t *out_neighbors, int max_neighbors);
 esp_err_t api_usecase_get_cached_lqi_snapshot(api_usecases_handle_t handle, zigbee_neighbor_lqi_t *out_neighbors,

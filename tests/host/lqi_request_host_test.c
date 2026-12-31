@@ -204,6 +204,13 @@ int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out
     return 0;
 }
 
+uint8_t device_service_get_level(device_service_handle_t handle, uint16_t short_addr)
+{
+    (void)handle;
+    (void)short_addr;
+    return GATEWAY_LEVEL_NONE;
+}
+
 gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t short_addr)
 {
     (void)handle;

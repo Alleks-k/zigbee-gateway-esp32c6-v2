@@ -60,11 +60,16 @@ static void device_service_notify_delete_request(device_service_handle_t handle,
     handle->on_delete_request(handle->notifier_ctx, short_addr, ieee_addr);
 }
 
+static bool on_off_entry_used(const device_on_off_entry_t *entry)
+{
+    return entry->state != GATEWAY_ON_OFF_UNKNOWN || entry->level != GATEWAY_LEVEL_NONE;
+}
+
 static device_on_off_entry_t *find_on_off_locked(device_service_handle_t handle, const gateway_ieee_addr_t ieee)
 {
     for (int i = 0; i < MAX_DEVICES; i++) {
         device_on_off_entry_t *entry = &handle->on_off[i];
-        if (entry->state != GATEWAY_ON_OFF_UNKNOWN && memcmp(entry->ieee_addr, ieee, sizeof(entry->ieee_addr)) == 0) {
+        if (on_off_entry_used(entry) && memcmp(entry->ieee_addr, ieee, sizeof(entry->ieee_addr)) == 0) {
             return entry;
         }
     }
@@ -77,7 +82,7 @@ static device_on_off_entry_t *claim_on_off_locked(device_service_handle_t handle
     for (int i = 0; i < MAX_DEVICES; i++) {
         device_on_off_entry_t *entry = &handle->on_off[i];
         bool in_list = false;
-        for (int j = 0; j < handle->device_count && entry->state != GATEWAY_ON_OFF_UNKNOWN; j++) {
+        for (int j = 0; j < handle->device_count && on_off_entry_used(entry); j++) {
             in_list |= memcmp(entry->ieee_addr, handle->devices[j].ieee_addr, sizeof(entry->ieee_addr)) == 0;
         }
         if (!in_list) {
@@ -318,7 +323,7 @@ gateway_status_t device_service_delete(device_service_handle_t handle, uint16_t 
         } else {
             device_on_off_entry_t *entry = find_on_off_locked(handle, deleted_device.ieee_addr);
             if (entry) {
-                entry->state = GATEWAY_ON_OFF_UNKNOWN;
+                *entry = (device_on_off_entry_t){0};
             }
         }
     } else {
@@ -332,6 +337,21 @@ gateway_status_t device_service_delete(device_service_handle_t handle, uint16_t 
         device_service_notify_list_changed(handle);
     }
     return ret;
+}
+
+/* The entry of a listed device; a new one if there is none and create is set. */
+static device_on_off_entry_t *on_off_entry_locked(device_service_handle_t handle, int device_index, bool create)
+{
+    const uint8_t *ieee = handle->devices[device_index].ieee_addr;
+    device_on_off_entry_t *entry = find_on_off_locked(handle, ieee);
+    if (!entry && create) {
+        entry = claim_on_off_locked(handle);
+        if (entry) {
+            *entry = (device_on_off_entry_t){0};
+            memcpy(entry->ieee_addr, ieee, sizeof(entry->ieee_addr));
+        }
+    }
+    return entry;
 }
 
 gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint16_t addr, gateway_on_off_state_t state)
@@ -350,14 +370,7 @@ gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint1
     if (idx < 0) {
         ret = GATEWAY_STATUS_NOT_FOUND;
     } else {
-        device_on_off_entry_t *entry = find_on_off_locked(handle, handle->devices[idx].ieee_addr);
-        if (!entry && state != GATEWAY_ON_OFF_UNKNOWN) {
-            entry = claim_on_off_locked(handle);
-            if (entry) {
-                memcpy(entry->ieee_addr, handle->devices[idx].ieee_addr, sizeof(entry->ieee_addr));
-                entry->state = GATEWAY_ON_OFF_UNKNOWN;
-            }
-        }
+        device_on_off_entry_t *entry = on_off_entry_locked(handle, idx, state != GATEWAY_ON_OFF_UNKNOWN);
         if (entry && entry->state != state) {
             entry->state = state;
             changed = true;
@@ -371,17 +384,60 @@ gateway_status_t device_service_set_on_off(device_service_handle_t handle, uint1
     return ret;
 }
 
-gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t addr)
+gateway_status_t device_service_set_level(device_service_handle_t handle, uint16_t addr, uint8_t level)
 {
     if (!handle) {
-        return GATEWAY_ON_OFF_UNKNOWN;
+        return GATEWAY_STATUS_INVALID_ARG;
+    }
+    gateway_status_t ret = device_service_lock_ensure(handle);
+    if (ret != GATEWAY_STATUS_OK) {
+        return ret;
+    }
+
+    bool changed = false;
+    device_service_lock_acquire(handle);
+    int idx = device_service_rules_find_index_by_short_addr(handle->devices, handle->device_count, addr);
+    if (idx < 0) {
+        ret = GATEWAY_STATUS_NOT_FOUND;
+    } else {
+        device_on_off_entry_t *entry = on_off_entry_locked(handle, idx, level != GATEWAY_LEVEL_NONE);
+        if (entry && entry->level != level) {
+            entry->level = level;
+            changed = true;
+        }
+    }
+    device_service_lock_release(handle);
+
+    if (changed) {
+        device_service_notify_list_changed(handle);
+    }
+    return ret;
+}
+
+static device_on_off_entry_t get_entry(device_service_handle_t handle, uint16_t addr)
+{
+    device_on_off_entry_t out = {0};
+    if (!handle) {
+        return out;
     }
     device_service_lock_acquire(handle);
     int idx = device_service_rules_find_index_by_short_addr(handle->devices, handle->device_count, addr);
     const device_on_off_entry_t *entry = idx >= 0 ? find_on_off_locked(handle, handle->devices[idx].ieee_addr) : NULL;
-    gateway_on_off_state_t state = entry ? entry->state : GATEWAY_ON_OFF_UNKNOWN;
+    if (entry) {
+        out = *entry;
+    }
     device_service_lock_release(handle);
-    return state;
+    return out;
+}
+
+gateway_on_off_state_t device_service_get_on_off(device_service_handle_t handle, uint16_t addr)
+{
+    return get_entry(handle, addr).state;
+}
+
+uint8_t device_service_get_level(device_service_handle_t handle, uint16_t addr)
+{
+    return get_entry(handle, addr).level;
 }
 
 int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out, size_t max_items)
@@ -404,9 +460,9 @@ int device_service_get_snapshot(device_service_handle_t handle, zb_device_t *out
 }
 
 int device_service_get_saved(device_service_handle_t handle, zb_device_t *out, gateway_on_off_state_t *out_states,
-                             size_t max_items)
+                             uint8_t *out_levels, size_t max_items)
 {
-    if (!handle || !out || !out_states) {
+    if (!handle || !out || !out_states || !out_levels) {
         return 0;
     }
 
@@ -414,12 +470,12 @@ int device_service_get_saved(device_service_handle_t handle, zb_device_t *out, g
 
     int count = 0;
     for (; count < handle->device_count && (size_t)count < max_items; count++) {
+        const device_on_off_entry_t *entry = find_on_off_locked(handle, handle->devices[count].ieee_addr);
         /* Without an address the device is not polled, so its last state is not current. */
-        const device_on_off_entry_t *entry = handle->devices[count].short_addr != GATEWAY_SHORT_ADDR_NONE
-                                                 ? find_on_off_locked(handle, handle->devices[count].ieee_addr)
-                                                 : NULL;
+        bool current = entry && handle->devices[count].short_addr != GATEWAY_SHORT_ADDR_NONE;
         out[count] = handle->devices[count];
-        out_states[count] = entry ? entry->state : GATEWAY_ON_OFF_UNKNOWN;
+        out_states[count] = current ? entry->state : GATEWAY_ON_OFF_UNKNOWN;
+        out_levels[count] = entry ? entry->level : GATEWAY_LEVEL_NONE;
     }
 
     device_service_lock_release(handle);
